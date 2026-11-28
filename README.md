@@ -21,7 +21,7 @@ Agent runtimes report what they attempted and observed. A separately credentiale
 
 ## What Certa is ready to build on
 
-In the Northstar Customer Support walkthrough, two authorized reads had stored retrospective assessments. The unrelated-account denial was separately verified at the bank. For this pilot, the first standalone demo is **one authorized discharge read and one unrelated-patient denial, each with a hospital receipt linked to the exact Certa action**.
+In the Northstar Customer Support walkthrough, two authorized reads had stored retrospective assessments. The unrelated-account denial was separately verified at the bank. The H1 rehearsal uses an OpenEMR FHIR `Patient` resource to verify the allowed and denied cases and their exact Certa links. The first standalone pilot demo still requires **one authorized discharge read and one unrelated-patient denial, each with a hospital receipt linked to the exact Certa action**. See the [clinical store decision and H1 fixture pin](docs/pilot-architecture.md#1-architecture-decision).
 
 - Lead with Certa’s registry, ownership, observed actions, policies and stored assessments.
 - Build and verify the hospital audit adapter, healthcare reporting and evidence mappings, patient-scope and referral assessments, and Entra workload identity links.
