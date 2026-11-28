@@ -71,6 +71,37 @@ source = source.replace("from healthcare.hospital import ", "from .hospital impo
 source = source.replace("from healthcare.openemr import ", "from .openemr import ")
 source = source.replace('"healthcare.rehearse"', '"certa_openemr_rehearsal.rehearse"')
 path.write_text(source, encoding="utf-8")
+
+path = path.with_name("openemr.py")
+source = path.read_text(encoding="utf-8")
+original = '''
+            deadline = time.monotonic() + 120
+            while self._db("SELECT 1 FROM globals LIMIT 1;", check=False).returncode:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("Local OpenEMR installation timed out")
+                time.sleep(1)
+'''
+replacement = r'''
+            deadline = time.monotonic() + 300
+            print(f"Waiting up to 300 seconds for OpenEMR initialization ({self.project})", flush=True)
+            while True:
+                probe = self._db("SELECT 1 FROM globals LIMIT 1;", check=False)
+                if not probe.returncode:
+                    break
+                if time.monotonic() >= deadline:
+                    status = self._compose("ps", "--all", check=False)
+                    if status.returncode == 0 and status.stdout.strip():
+                        print(status.stdout.rstrip(), flush=True)
+                    error = re.search(r"\bERROR (\d+)", probe.stderr)
+                    reason = f"MariaDB error {error[1]}" if error else f"probe exit {probe.returncode}"
+                    raise RuntimeError(f"Local OpenEMR installation timed out after 300 seconds ({reason})")
+                time.sleep(1)
+'''
+if original not in source:
+    raise SystemExit("Pinned OpenEMR readiness loop has changed.")
+source = source.replace("import os\n", "import os\nimport re\n", 1)
+source = source.replace(original, replacement, 1)
+path.write_text(source, encoding="utf-8")
 PYTHON
 
 cd "$work_dir/lab"
