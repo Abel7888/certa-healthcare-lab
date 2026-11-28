@@ -221,10 +221,10 @@ def main():
     from healthpilot2.openemr_discharge import DischargeFixture
 
     with TemporaryDirectory(prefix="certa-healthpilot5-") as tmp, DischargeFixture() as fixture:
-        server = pgserver.PostgresServer(Path(tmp) / "postgres", cleanup_mode="stop")
+        pgdata = Path(tmp) / "postgres"
+        pgdata.mkdir(mode=0o700)
+        server = pgserver.PostgresServer(pgdata, cleanup_mode="stop")
         try:
-            server.ensure_pgdata_inited()
-            server.ensure_postgres_running()
             rehearse(args.joint, server.get_uri("postgres"), fixture)
         finally:
             server.cleanup()
