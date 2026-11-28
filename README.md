@@ -40,7 +40,7 @@ In the recording, spend the most time on the patient-scope decision and its evid
 
 ### First coding steps
 
-1. **H1.1** Add the local service scaffold and repeatable two-patient fixture.
+1. **`healthpilot1`** Add the local service scaffold and repeatable two-patient fixture.
 2. **H1.2** Implement case assignment and grant checks, the discharge-read endpoint, and receipts.
 3. **H1.3** Verify both reads end to end and confirm that the denied response contains no patient details.
 
