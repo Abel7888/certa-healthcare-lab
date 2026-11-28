@@ -56,5 +56,22 @@ rehearsal_python="$work_dir/venv/bin/python"
     "$work_dir/certa/packages/shared-schemas" \
     "$work_dir/certa/packages/sdk-python"
 
+# The SDK imports a top-level healthcare schema module. Give the temporary
+# fixture a distinct package name so both imports resolve in the child process.
+fixture_package="$work_dir/lab/certa_openemr_rehearsal"
+mv "$work_dir/lab/healthcare" "$fixture_package"
+touch "$fixture_package/__init__.py"
+"$rehearsal_python" - "$fixture_package/rehearse.py" <<'PYTHON'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text(encoding="utf-8")
+source = source.replace("from healthcare.hospital import ", "from .hospital import ")
+source = source.replace("from healthcare.openemr import ", "from .openemr import ")
+source = source.replace('"healthcare.rehearse"', '"certa_openemr_rehearsal.rehearse"')
+path.write_text(source, encoding="utf-8")
+PYTHON
+
 cd "$work_dir/lab"
-"$rehearsal_python" -m healthcare.rehearse
+"$rehearsal_python" -m certa_openemr_rehearsal.rehearse
