@@ -1,5 +1,7 @@
 # Healthpilot2 discharge-read handoff
 
+The [healthpilot5 Care Coordination handoff](docs/healthpilot5-handoff.md) covers the H2 task created from the approved discharge instruction.
+
 The disposable lab runs one assigned-patient discharge read and one unrelated-patient denial. OpenEMR stores the fictional encounter and document. The Hospital API controls disclosure and writes the independent receipt. Certa links the reported operation to an Action and assesses the patient assignment and approved document version.
 
 ## Source pins
