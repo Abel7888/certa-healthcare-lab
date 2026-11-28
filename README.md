@@ -29,19 +29,8 @@ In the Northstar Customer Support walkthrough, two authorized reads had stored r
 
 In the recording, spend the most time on the patient-scope decision and its evidence. The hospital screen shows whether the patient received the right follow-up and their information stayed protected. Certa shows who acted, under whose authority, and which records support the conclusion.
 
-## H1–H4 delivery plan
+## Technical work plan
 
-| Phase | Coding work | Acceptance |
-| --- | --- | --- |
-| **H1 · Synthetic hospital foundation** | Add Docker Compose, FastAPI, HAPI FHIR R4 and PostgreSQL. Seed a two-patient fixture, staff assignment and approved discharge instruction. Add case grants, the discharge-read endpoint and audit receipts. | The assigned read returns approved fields. The unrelated read returns a generic denial. Each operation has its own receipt. |
-| **H2 · First agent and both UIs** | Build the Hospital Operations Portal and Patient Services workflow. Register the agent in Certa, add runtime reporting and the separate hospital audit adapter, and implement patient-scope assessment. | Both scenarios run from the portal. In Certa, the exact actions link to the hospital receipts and show the assessment results. |
-| **H3 · Complete the three-agent journey** | Add Care Coordination and Scheduling, approved referral checks, transactional booking, retry handling and the relevant Certa assessments. | One valid case produces one follow-up task and one appointment. Invalid prerequisites produce no effect. Booking replays and concurrency preserve one active appointment per referral. |
-| **H4 · Azure, Entra and recording acceptance** | Deploy to isolated Azure, enable staff sign-in and workload identities, verify Certa mappings, and rehearse the two-tab flow. | Verify identity attribution, grant revocation, delayed evidence linking, and the policy revision and receipt shown in the recording. |
+The [technical work plan](docs/technical-work-plan.md) defines `healthpilot1` through `healthpilot8`, with acceptance checks and the Certa platform handoff.
 
-### First coding steps
-
-1. **`healthpilot1`** Add the local service scaffold and repeatable two-patient fixture.
-2. **H1.2** Implement case assignment and grant checks, the discharge-read endpoint, and receipts.
-3. **H1.3** Verify both reads end to end and confirm that the denied response contains no patient details.
-
-**Current status** · The design and acceptance criteria are documented. H1 implementation begins after this documentation baseline.
+Start with `healthpilot1` for the local hospital scaffold and repeatable two-patient fixture. The first two-UI acceptance gate is `healthpilot4`, when each patient-read action can be matched to its hospital receipt in Certa.
