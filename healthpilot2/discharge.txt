@@ -1,0 +1,2 @@
+follow_up = "Review this fictional discharge summary with the synthetic care team."
+fixture_note = "Internal synthetic fixture marker. Exclude from the Hospital API response."
