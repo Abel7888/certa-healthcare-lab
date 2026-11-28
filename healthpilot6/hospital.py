@@ -73,7 +73,7 @@ def hospital_server(dsn, *, identity, token, lose_response_for=None):
             if status == 201 and request["operation_id"] == lose_response_for:
                 # Exercise a timeout before headers after the transaction has committed.
                 sleep(0.75)
-                   self.request.shutdown(socket.SHUT_WR)
+                self.request.shutdown(socket.SHUT_WR)
                 return
             return self.reply(status, body)
 

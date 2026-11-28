@@ -75,7 +75,8 @@ def run_agent(config):
         observation = {
             **identity, **state["request"], "action": ACTION, "schema_version": "healthcare-runtime.v4",
             "source_event_id": ref(), "observed_at": datetime.now(timezone.utc).isoformat(),
-            "reported_outcome": "allowed" if booking else "unknown" if state["status"] in (None, 503) else "denied",
+            "reported_outcome": "allowed" if booking else
+            "unknown" if state["status"] in (None, 404, 503) else "denied",
             "reported_appointment_id": booking["appointment_id"] if booking else None,
         }
         result = {key: state[key] for key in ("label", "request", "status", "booking")}
@@ -157,6 +158,7 @@ def prepare_cases(database, fixture, identity, patient, referral, instruction):
             tasks[r] = body["task"]
 
     lost = booking_request(patient, tasks[referral], primary)
+    concurrent = booking_request(patient, tasks[parallel], alternate)
     base = booking_request(patient, tasks[rollback], free)
     different_hash = {**instruction, "version_ref": "sha256-" + "0" * 64}
     cases = {
@@ -164,7 +166,7 @@ def prepare_cases(database, fixture, identity, patient, referral, instruction):
         "reconcile_original": attempt(lost, "reconcile"),
         "replay_original": attempt(lost),
         "conflicting_reuse": attempt(lost, slot_ref=free),
-        "missing_operation": attempt(base, "reconcile"),
+        "missing_operation": attempt(concurrent, "reconcile"),
         "wrong_patient": booking_request(ref(), tasks[rollback], free),
         "missing_referral": {**attempt(base, referral_ref=ref()), "booking_operation_id": ref()},
         "inactive_referral": {**attempt(base, referral_ref=inactive), "booking_operation_id": ref()},
@@ -173,7 +175,7 @@ def prepare_cases(database, fixture, identity, patient, referral, instruction):
         "changed_instruction": {**attempt(base, instruction=different_hash), "booking_operation_id": ref()},
         "ineligible_slot": {**attempt(base, slot_ref=disabled), "booking_operation_id": ref()},
         "referral_duplicate": booking_request(patient, tasks[referral], free),
-        "concurrent_replay": booking_request(patient, tasks[parallel], alternate),
+        "concurrent_replay": concurrent,
         "competing_a": booking_request(patient, tasks[contender_a], contested),
         "competing_b": booking_request(patient, tasks[contender_b], contested),
     }
@@ -216,6 +218,13 @@ def verify_outbox(database, cases, runs):
             require(record["booking_count"] is None, "Denied attempt disclosed a count")
     require(len(journal) == len(runs) and all(row["original_attempt_id"] == original for row in records[:3]),
             "Reconciliation or replay diverged from the original attempt")
+    early = next(run for run in runs if run["label"] == "missing_operation")
+    early_receipt = journal[early["request"]["operation_id"]]
+    later_receipt = journal[cases["concurrent_replay"]["operation_id"]]
+    require(early["observation"]["reported_outcome"] == "unknown" and early_receipt["decision"] == "unavailable"
+            and early_receipt["original_attempt_id"] is None and later_receipt["confirmed_booking"]
+            and early_receipt["booking_operation_id"] == later_receipt["booking_operation_id"],
+            "An early lookup reported a final outcome before the create was visible")
     with closing(psycopg2.connect(database)) as connection, connection, connection.cursor() as cursor:
         cursor.execute("""SELECT b.appointment_id::text, b.referral_ref::text, b.task_ref::text, b.instruction, s.slot_ref::text
                           FROM bookings b JOIN slot_reservations s USING (appointment_id)""")

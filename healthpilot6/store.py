@@ -73,7 +73,8 @@ def _receipt(cursor, attempt_digest, identity, request, status, reason, booking=
     evidence = {
         **identity, **request, "action": ACTION, "schema_version": "healthcare-hospital-decision.v4",
         "source_event_id": event, "decided_at": datetime.now(timezone.utc).isoformat(),
-        "decision": "allowed" if booking else "denied", "decision_reason": reason,
+        "decision": "allowed" if booking else "unavailable" if status == 404 else "denied",
+        "decision_reason": reason,
         "confirmed_booking": booking, "original_attempt_id": first_attempt, "booking_count": None,
     }
     cursor.execute("INSERT INTO booking_receipts VALUES (%s, %s, %s, %s)",
