@@ -4,7 +4,7 @@
 
 ## 1. Architecture decision
 
-Use Azure for hosting, Microsoft Entra ID for staff and workload identity, Python/FastAPI for hospital APIs, LangGraph for bounded agent workflows, HAPI FHIR R4 for clinical records, and PostgreSQL for workflow state and hospital evidence. Deploy the hospital in an isolated Azure resource group and use a dedicated healthcare workspace in Certa. Keep the finance pilot’s deployment and contracts independent.
+Use Azure for hosting, Microsoft Entra ID for staff and workload identity, Python/FastAPI for hospital APIs, LangGraph for bounded agent workflows, OpenEMR’s FHIR API for clinical records, and PostgreSQL for workflow state and hospital evidence. Deploy the hospital in an isolated Azure resource group and use a dedicated healthcare workspace in Certa. Keep the finance pilot’s deployment and contracts independent.
 
 The Hospital API is the authorization and business-rule boundary. Certa connects the action to its owner, requester, workload identity, applicable policy and hospital evidence. Initial Certa assessments are retrospective. The hospital makes access and write decisions synchronously.
 
@@ -21,7 +21,8 @@ flowchart TD
     Work --> Agents["Three agent services"]
     Entra -.-> Agents
     Agents --> API
-    API --> Store["FHIR and PostgreSQL"]
+    API --> EHR["OpenEMR FHIR and MariaDB"]
+    API --> Store["Lab PostgreSQL"]
 ```
 
 ```mermaid
@@ -39,12 +40,12 @@ flowchart LR
 | Workflow runner | Python worker and PostgreSQL-backed queue | Dispatch approved steps and persist their state. Retry transient failures using stable operation IDs. |
 | Agent services | Three Python/LangGraph containers with separate managed identities and tool lists | Execute a fixed, bounded graph per role. A model can help interpret input or format approved content. Typed application code controls calls and transitions. |
 | Hospital API | FastAPI with policy checks at each tool endpoint | Authenticate, resolve case scope, allow or deny the operation, write workflow state, and retain receipts. |
-| EHR | HAPI FHIR R4 JPA server with PostgreSQL | Read-only clinical source during pilot runs. Import and version synthetic fixture records separately. |
+| EHR | OpenEMR FHIR API with its own MariaDB | Read-only clinical source during pilot runs. Import and version synthetic fixture records separately. |
 | Workflow and scheduling | Separate modules inside the Hospital API with a PostgreSQL database | Own assignments, grants, follow-up tasks, available slots and bookings. Split scheduling into a service later if the separation serves a concrete need. |
 | Hospital audit | Append-only event table plus transactional outbox | Retain attributable decisions and effect receipts. Queue delivery independently of workflow execution. |
 | Certa integration | One scoped runtime producer per agent and a separately credentialed hospital audit producer | Receive observations, reconcile hospital evidence, and assess against versioned healthcare policies. |
 
-Use the HAPI JPA starter for FHIR persistence. Start with explicit hospital operations and keep direct FHIR queries behind the Hospital API. Store case, task and booking state in the operational database. Map FHIR-facing representations for Task and Appointment only when an interoperability consumer needs them. The [HAPI JPA starter](https://hapifhir.io/hapi-fhir/docs/server_jpa/get_started.html) supports PostgreSQL. Use [Synthea](https://github.com/synthetichealth/synthea) for background records and deterministic fixtures for case assignments, approved instructions, referrals and appointments.
+Use [OpenEMR as exercised in lab PR #48](https://github.com/Abel7888/certa-enterprise-lab/pull/48). Reference the [review snapshot](https://github.com/Abel7888/certa-enterprise-lab/tree/83fdbf78ff00926bdb52c9c852db5cc369b4d689/healthcare) by commit and keep its history in the enterprise lab repository. The healthcare lab owns its local orchestration, fixtures, Hospital API and portal. Keep direct FHIR queries behind the Hospital API. Store case, task and booking state in lab PostgreSQL. Use deterministic fixtures for the first two patient cases and [Synthea](https://github.com/synthetichealth/synthea) if a larger background cohort is needed.
 
 ## 3. Identity, ownership and case authorization
 
@@ -74,7 +75,7 @@ Seed a discharge encounter with an approved instruction that references an exist
 | 3. Book slot | Scheduling calls `book_followup(case_ref, slot_ref, operation_id)` | Active referral, task and patient match, clinic eligibility, slot availability | Appointment receipt and booked slot, committed together |
 | 4. Reconcile | Hospital audit adapter and Certa | Verify mapping, sources, action links and applicable policy and profile revisions | Matched assessments or explicit evidence gaps |
 
-Use FHIR R4 Patient, Encounter and DocumentReference for the starter read path, with the approval and source version captured by the hospital. Map the existing referral to ServiceRequest if represented in FHIR. Load approved instructions from the pilot fixture. Return only the required fields and avoid sending full records, patient demographics or clinical narrative into Certa. Care Coordination can create a task from the approved source. Prescribing, diagnosis, treatment plan changes and new referrals are outside the workflows’ tool permissions.
+The existing rehearsal read an authenticated FHIR Patient resource. The discharge milestone requires an approved document tied to the assigned patient and encounter. Verify the document reference and content access supported by the pinned OpenEMR release, then capture the approval and source version in the hospital record. Map the existing referral to ServiceRequest if represented in FHIR. Load approved instructions from the pilot fixture. Return only the required fields and avoid sending full records, patient demographics or clinical narrative into Certa. Care Coordination can create a task from the approved source. Prescribing, diagnosis, treatment plan changes and new referrals are outside the workflows’ tool permissions.
 
 The workflow runner issues each subsequent grant after the previous hospital operation reaches the required state. Agents pass references via the runner and hospital case state. Keep attribution attached to each operation. Use scripted graph paths for regression tests, with an optional model step for interpreting a bounded staff request or presenting approved instructions.
 
@@ -112,13 +113,13 @@ Healthcare observation schemas, enrolled source profiles, evaluators, Entra mapp
 
 | Environment | Deployment |
 | --- | --- |
-| Local | Docker Compose with portal, API, HAPI, PostgreSQL, runner, three agents and audit adapter. Seed deterministic fixtures and use test identities exclusively in local test mode. |
-| Azure pilot | Isolated resource group. Azure Container Apps for workloads, Azure Container Registry for images, Azure Database for PostgreSQL for persistence, and Key Vault for credentials that cannot use workload identity. |
-| Network | Publish the authenticated staff portal. Use internal ingress for agent endpoints and the Hospital API. Keep FHIR and PostgreSQL reachable only through intended private paths. Test private DNS and workload access during preflight. |
+| Local | Docker Compose with portal, API, OpenEMR with MariaDB, lab PostgreSQL, runner, three agents and audit adapter. Seed deterministic fixtures and use test identities exclusively in local test mode. |
+| Azure pilot | Isolated resource group. Azure Container Apps for workloads, Azure Container Registry for images, Azure Database for PostgreSQL for workflow and audit persistence, a separate OpenEMR/MariaDB persistence design to validate, and Key Vault for credentials that cannot use workload identity. |
+| Network | Publish the authenticated staff portal. Use internal ingress for agent endpoints and the Hospital API. Keep OpenEMR, MariaDB and PostgreSQL reachable only through intended private paths. Test private DNS and workload access during preflight. |
 | Operations | Deploy from pinned images with migrations and a seeded release manifest. Restrict logging to case, run and operation references. Track queue lag and failures in delivery, linking and assessment. Add bounded retention for logs and checkpoints. |
 | Cost controls | Deploy after the local slice passes. Review PostgreSQL, network, logging, registry and model costs, because these may persist independently of idle agent containers. Use consumption scaling where supported, model-call limits, log retention, a budget alert and an explicit teardown plan for pilot resources. Confirm tenant permissions, pilot region, subscription terms and credit eligibility before activation. |
 
-Use pilot-only accounts and fictional records. Use separate PostgreSQL databases and service roles for clinical storage and workflow/audit storage, even if they share one managed server initially. Start HAPI before the recording if the selected container configuration has a cold-start delay. See [Azure Container Apps ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to), [Container Apps plan types](https://learn.microsoft.com/azure/container-apps/plans), and the [Container Apps security overview](https://learn.microsoft.com/en-us/azure/container-apps/security).
+Use pilot-only accounts and fictional records. Keep OpenEMR’s clinical MariaDB separate from the lab’s PostgreSQL workflow and audit database. Warm OpenEMR and verify readiness before recording. See [Azure Container Apps ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to), [Container Apps plan types](https://learn.microsoft.com/azure/container-apps/plans), and the [Container Apps security overview](https://learn.microsoft.com/en-us/azure/container-apps/security).
 
 ## 8. Delivery and demo acceptance
 
