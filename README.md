@@ -15,7 +15,7 @@ A synthetic hospital pilot for reviewing how AI agents access patient records, c
 
 ## Architecture
 
-The Hospital Operations Portal and Certa are separate signed-in UIs. Staff sign in to the portal through Microsoft Entra ID. A workflow runner dispatches Patient Services, Care Coordination and Scheduling as bounded Python/LangGraph workflows with distinct workload identities. The FastAPI Hospital API validates case grants and enforces access, referral and booking rules during each call. HAPI FHIR R4 serves synthetic clinical records. PostgreSQL stores workflow state, bookings, audit receipts and the delivery outbox. Build locally with Docker Compose before deploying to an isolated Azure environment.
+The Hospital Operations Portal and Certa are separate signed-in UIs. Staff sign in to the portal through Microsoft Entra ID. A workflow runner dispatches Patient Services, Care Coordination and Scheduling as bounded Python/LangGraph workflows with distinct workload identities. The FastAPI Hospital API validates case grants and enforces access, referral and booking rules during each call. OpenEMR serves synthetic clinical records through its FHIR API and uses MariaDB. The lab’s separate PostgreSQL database stores workflow state, bookings, audit receipts and the delivery outbox. Build locally with Docker Compose before deploying to an isolated Azure environment.
 
 Agent runtimes report what they attempted and observed. A separately credentialed hospital audit adapter submits hospital-side evidence. Certa matches these records using the shared case reference and operation ID, verifies attribution and evaluates the enrolled evidence retrospectively. The [full architecture](docs/pilot-architecture.md) describes identity, data contracts, retries, deployment and acceptance.
 
@@ -33,4 +33,4 @@ In the recording, spend the most time on the patient-scope decision and its evid
 
 The [technical work plan](docs/technical-work-plan.md) defines `healthpilot1` through `healthpilot8`, with acceptance checks and the Certa platform handoff.
 
-Start with `healthpilot1` for the local hospital scaffold and repeatable two-patient fixture. The first two-UI acceptance gate is `healthpilot4`, when each patient-read action can be matched to its hospital receipt in Certa.
+Start with [`healthpilot 1.0`](docs/technical-work-plan.md#healthpilot-10--openemr-baseline) to pin the OpenEMR baseline for the local hospital and repeatable two-patient fixture. The first two-UI acceptance gate is `healthpilot4`, when each patient-read action can be matched to its hospital receipt in Certa.
