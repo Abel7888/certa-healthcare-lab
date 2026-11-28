@@ -103,8 +103,24 @@ def rollback_check(dsn, endpoint, token, patient, referral, instruction):
         cursor.execute("ALTER TABLE task_receipts ADD CHECK (operation_id <> %s)", (request["operation_id"],))
     require(send(endpoint, token, request) == (503, DENIAL), "Failed receipt write did not fail the request")
     with closing(psycopg2.connect(dsn)) as connection, connection, connection.cursor() as cursor:
-        cursor.execute("SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM task_receipts)")
-        require(cursor.fetchone() == (0, 0), "Task or receipt escaped the failed transaction")
+        cursor.execute("""SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM task_receipts),
+                                 (SELECT count(*) FROM task_operations)""")
+        require(cursor.fetchone() == (0, 0, 0), "Task, receipt or operation escaped the failed transaction")
+
+
+def unavailable_check(database, identity, token, request, changed):
+    from healthpilot5.hospital import hospital_server
+    from healthpilot5.store import CONFLICT, DENIAL, collect
+
+    class Unavailable:
+        def retrieve(self):
+            return 503, None
+
+    with hospital_server(database, identity=identity, token=token, openemr=Unavailable()) as hospital:
+        require(send(hospital, token, request) == (503, DENIAL), "Expected temporary instruction failure")
+        conflict = {**request, "requested_task": {**request["requested_task"], "instruction": changed}}
+        require(send(hospital, token, conflict) == (409, CONFLICT), "Retriable operation admitted different input")
+        require(not collect(database), "Temporary instruction failure finalized an operation")
 
 
 def rehearse(joint, database, fixture):
@@ -147,6 +163,8 @@ def rehearse(joint, database, fixture):
     token = secrets.token_urlsafe(32)
     with hospital_server(database, identity=identity, token=token, openemr=fixture) as hospital:
         rollback_check(database, hospital, token, patient, referral, instruction)
+    unavailable_check(database, identity, token, cases[0], changed)
+    with hospital_server(database, identity=identity, token=token, openemr=fixture) as hospital:
         child = subprocess.run([sys.executable, "-m", "healthpilot5.rehearse", "--agent"], text=True,
                                stdout=subprocess.PIPE, timeout=120, check=True,
                                env={"PATH": env.get("PATH", os.defpath)}, input=json.dumps({
@@ -183,7 +201,7 @@ def rehearse(joint, database, fixture):
                 "Expected one persisted task with the independently verified source")
     result = {"stage": "hospital", "reasons": reasons, "task_count": 1, "receipt_count": len(journal),
               "concurrent_replay": "passed", "restart_replay": "passed", "conflict": "passed",
-              "receipt_failure_rollback": "passed"}
+              "receipt_failure_rollback": "passed", "unavailable_retry": "passed"}
     if joint:
         collector = Agent(identity["agent_ref"], env["HC_HOSPITAL_KEY"], endpoint, raise_on_error=True)
         result["decisions"] = [collector.report_healthcare_hospital_decision(row) for row in evidence]

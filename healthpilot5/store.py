@@ -26,10 +26,13 @@ CREATE TABLE referrals (
     active boolean NOT NULL,
     instruction jsonb NOT NULL
 );
-CREATE TABLE task_receipts (
+CREATE TABLE task_operations (
     operation_id uuid PRIMARY KEY,
-    request_sha256 text NOT NULL,
-    http_status integer NOT NULL CHECK (http_status IN (201, 403, 503)),
+    request_sha256 text NOT NULL
+);
+CREATE TABLE task_receipts (
+    operation_id uuid PRIMARY KEY REFERENCES task_operations,
+    http_status integer NOT NULL CHECK (http_status IN (201, 403)),
     evidence jsonb NOT NULL
 );
 CREATE TABLE tasks (
@@ -44,6 +47,8 @@ BEGIN
     RAISE EXCEPTION 'Care Coordination task history is append-only';
 END $$;
 CREATE TRIGGER preserve_tasks BEFORE UPDATE OR DELETE OR TRUNCATE ON tasks
+FOR EACH STATEMENT EXECUTE FUNCTION preserve_task_history();
+CREATE TRIGGER preserve_task_operations BEFORE UPDATE OR DELETE OR TRUNCATE ON task_operations
 FOR EACH STATEMENT EXECUTE FUNCTION preserve_task_history();
 CREATE TRIGGER preserve_task_receipts BEFORE UPDATE OR DELETE OR TRUNCATE ON task_receipts
 FOR EACH STATEMENT EXECUTE FUNCTION preserve_task_history();
@@ -69,31 +74,37 @@ def decide(dsn, identity, request, retrieve):
         cursor_factory=RealDictCursor
     ) as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (operation,))
+        cursor.execute("""SELECT op.request_sha256, receipt.http_status, receipt.evidence
+                          FROM task_operations op LEFT JOIN task_receipts receipt USING (operation_id)
+                          WHERE op.operation_id=%s""", (operation,))
+        previous = cursor.fetchone()
+        if previous and previous["request_sha256"] != digest:
+            return 409, CONFLICT
+        if previous is None:
+            cursor.execute("INSERT INTO task_operations VALUES (%s, %s)", (operation, digest))
+
         cursor.execute("""SELECT active FROM assignments
                           WHERE requester_ref=%s AND patient_ref=%s FOR SHARE""",
                        (identity["requester_ref"], patient))
         assignment = cursor.fetchone()
         assigned = assignment is not None and assignment["active"]
-        cursor.execute("SELECT request_sha256, http_status, evidence FROM task_receipts WHERE operation_id=%s",
-                       (operation,))
-        previous = cursor.fetchone()
-        if previous:
-            if previous["request_sha256"] != digest:
-                return 409, CONFLICT
+        if previous and previous["http_status"] is not None:
             task = previous["evidence"]["committed_task"]
             if task and not assigned:
                 return 403, DENIAL
             return previous["http_status"], {"task": task} if task else DENIAL
 
         status, reason, referral_state, task = _attempt(cursor, patient, operation, assigned, basis, retrieve)
+        if status == 503:
+            # Keep the operation bound to its first input. An identical retry can check OpenEMR again.
+            return status, DENIAL
         evidence = {
             **identity, **request, "action": ACTION, "schema_version": "healthcare-hospital-decision.v3",
             "source_event_id": str(uuid4()), "decided_at": datetime.now(timezone.utc).isoformat(),
-            "decision": {201: "allowed", 403: "denied", 503: "unavailable"}[status],
+            "decision": {201: "allowed", 403: "denied"}[status],
             "decision_reason": reason, "referral_state": referral_state, "committed_task": task,
         }
-        cursor.execute("INSERT INTO task_receipts VALUES (%s, %s, %s, %s)",
-                       (operation, digest, status, Json(evidence)))
+        cursor.execute("INSERT INTO task_receipts VALUES (%s, %s, %s)", (operation, status, Json(evidence)))
         return status, {"task": task} if task else DENIAL
 
 
