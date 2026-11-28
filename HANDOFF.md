@@ -9,7 +9,7 @@ The disposable lab runs one assigned-patient discharge read and one unrelated-pa
 | Enterprise lab H1 fixture | [`83fdbf78ff00926bdb52c9c852db5cc369b4d689`](https://github.com/Abel7888/certa-enterprise-lab/tree/83fdbf78ff00926bdb52c9c852db5cc369b4d689/healthcare) |
 | Healthcare lab architecture parent | [`1eee472f95cfc2bac538c1d74c9121b9dc4456f3`](https://github.com/Abel7888/certa-healthcare-lab/commit/1eee472f95cfc2bac538c1d74c9121b9dc4456f3) |
 | Certa H1 parent | [`f9b4145c569dc42813f5f3a638d79f0cd2050dfc`](https://github.com/Abel7888/certa/commit/f9b4145c569dc42813f5f3a638d79f0cd2050dfc) |
-| Certa discharge companion | [`d6974376e99fc9c3bd7e893dfb6dadd39ccd2aa5`](https://github.com/Abel7888/certa/commit/d6974376e99fc9c3bd7e893dfb6dadd39ccd2aa5) |
+| Certa discharge companion | [`9b6884e0b9e9ae5353914fa0a4a7aa91a102a14f`](https://github.com/Abel7888/certa/commit/9b6884e0b9e9ae5353914fa0a4a7aa91a102a14f) |
 | OpenEMR `7.0.3` | `sha256:978a4a2ff9652b3448053456756ae9a233c0035e554d6049f2e9b45d3b730ae3` |
 | MariaDB `10.11` | `sha256:e5fe75b2b9de0eb9f6f9a4d9c97272fb3a7480e389ccd487a786bab2a12cc0d7` |
 | Workflow | Python 3.11 and LangGraph 1.0.10, from the pinned H1 requirements |
