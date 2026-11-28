@@ -8,6 +8,8 @@ The healthcare lab PostgreSQL database is authoritative for the seeded referrals
 | [Healthpilot5 #5](https://github.com/Abel7888/certa-healthcare-lab/pull/5) | `683623cabc97a69fc7be9ae884ed7215af2c9812` |
 | Healthpilot5 executable | `ad7ad7bb4a7f45e42b73e46443b92202ce39a144` |
 | [Enterprise H1 fixture #48](https://github.com/Abel7888/certa-enterprise-lab/pull/48) | `83fdbf78ff00926bdb52c9c852db5cc369b4d689` |
+| [Certa H3 #89](https://github.com/Abel7888/certa/pull/89), tested | `191b242a553e0acee91bd5e4530ed0e06b398a42` |
+| [Healthpilot6 #6](https://github.com/Abel7888/certa-healthcare-lab/pull/6), tested executable | `a8b8a40bb4faa137f107034a2b4185e92ff08fec` |
 
 The [Healthpilot5 handoff](healthpilot5-handoff.md) records the OpenEMR 7.0.3 and MariaDB 10.11 image digests and the approved synthetic attachment digest. The follow-up review of Healthpilot5 #5 passed with zero open findings.
 
@@ -42,3 +44,11 @@ python -u verify_healthcare_h3.py
 ```
 
 The joint verifier waits for all runtime-only assessments before enabling outbox collection. It emits 16 `EVIDENCE` lines, each with exact Action, fingerprint, observation, assessment, policy and receipt IDs. For the reviewer walkthrough, keep the disposable Gateway and Registry running while viewing the timeout, reconciliation, replay and denial. Compare the two assessment snapshots per Action with the API before and after a full reload.
+
+## Disposable acceptance
+
+The standalone and joint verifiers passed. PostgreSQL held three bookings, three slot reservations and 16 outbox receipts. The authorized referral held one active booking across a lost response, reconciliation and replay. The competing slot admitted one booking. Prerequisite denials, duplicate denial, changed-input conflict, restart replay, early lookup and receipt-failure rollback met their expected outcomes. Certa linked 16 attempts and retained their earlier assessments beside 16 later snapshots. The timeout and early lookup retained caller-unknown outcomes. No automatic Findings were created.
+
+All 16 reviewer histories and 32 rendered assessment snapshots agreed with the verifier before and after reload. Generic Activity cards can show “Unavailable” and zero outcomes. Use a synthetic reviewer address with a validator-accepted domain, such as the local fixture’s `.com` address. The `.test` address triggered a login validation-rendering error during setup.
+
+H1, approved discharge, H2, focused F2.2/F2.3 finance regressions, web type checking and all six required Certa security suites passed. Hosted Entra compatibility and independently operated hosted evidence collection remain pending.
