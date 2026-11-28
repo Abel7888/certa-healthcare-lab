@@ -2,6 +2,11 @@
 
 This is the executable OpenEMR baseline for `healthpilot 1.0`. It reuses the pinned [enterprise lab fixture](https://github.com/Abel7888/certa-enterprise-lab/tree/83fdbf78ff00926bdb52c9c852db5cc369b4d689/healthcare) and [companion Certa SDK and schemas](https://github.com/Abel7888/certa/commit/f9b4145c569dc42813f5f3a638d79f0cd2050dfc). Both remain in their original repositories.
 
+## Latest checkpoint
+
+- **Windows local run pending.** WSL 2 reports Docker Desktop running and Ubuntu still `Installing`. The launcher has yet to run on this machine. Resume by opening Ubuntu from the Windows Start menu and finishing first launch. Then check `wsl --list --verbose`. Once Ubuntu shows `Stopped` or `Running`, open its shell and verify `python3.11 --version` and `docker compose version` before running the launcher.
+- **Disposable-stack verification is separate.** The approved-discharge rehearsal and Certa reviewer walkthrough passed according to the verification records in [healthcare lab PR #3](https://github.com/Abel7888/certa-healthcare-lab/pull/3) and [Certa PR #87](https://github.com/Abel7888/certa/pull/87). Both PRs are open. This guide runs the earlier standalone FHIR `Patient`-scope rehearsal. Hosted Entra verification and independently operated hosted evidence collection remain pending.
+
 ## Start
 
 Use Bash, Git, Python 3.11 with venv support, and Docker Compose v2 on a local Unix socket. Docker must be running. The first run needs access to GitHub, your Python package index, and the container registry. On Windows, use a WSL shell with local Docker integration and Python 3.11 installed.
