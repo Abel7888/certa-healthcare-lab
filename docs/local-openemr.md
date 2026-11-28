@@ -5,12 +5,12 @@ This is the executable OpenEMR baseline for `healthpilot 1.0`. It reuses the pin
 ## Latest checkpoint
 
 - **Windows WSL setup reached Bash.** The original `Ubuntu` entry remained at `Installing`, and launching it returned `WSL_E_DISTRO_NOT_FOUND` after a WSL restart. Installing a separate instance with `wsl --install --web-download -d Ubuntu --name Ubuntu-Certa` succeeded. First-time account setup completed and the user reached a Bash prompt under `/mnt/c/Users/…`. The original entry was left in place.
-- **Resume here.** From Windows PowerShell, use `wsl -d Ubuntu-Certa` if the Bash window is closed. In Bash, run `cat /etc/os-release`, `python3.11 --version` and `git --version`. Once those prerequisites are checked, enable Docker Desktop WSL integration for `Ubuntu-Certa` and verify `docker compose version` and `docker info`. Use the healthcare lab checkout on branch `healthpilot1/openemr-local-setup` and run the launcher below. The Windows rehearsal has not run yet. Docker Desktop previously caused memory pressure, so start it only when ready for the checks and rehearsal.
+- **Resume here.** The Windows run verified Python 3.11, Docker Compose, engine connectivity, access to both private GitHub dependencies and Python package installation. It stopped before starting containers because the upstream fixture import collided with Certa’s installed `healthcare` schema module. This branch fixes that collision in the temporary checkout. Pull the latest branch and rerun from Ubuntu. Local container results are pending.
 - **Disposable-stack verification is separate.** The approved-discharge rehearsal and Certa reviewer walkthrough passed according to the verification records in [healthcare lab PR #3](https://github.com/Abel7888/certa-healthcare-lab/pull/3) and [Certa PR #87](https://github.com/Abel7888/certa/pull/87). Both PRs are open. This guide runs the earlier standalone FHIR `Patient`-scope rehearsal. Hosted Entra verification and independently operated hosted evidence collection remain pending.
 
 ## Start
 
-Use Bash, Git, Python 3.11 with venv support, and Docker Compose v2 on a local Unix socket. Docker must be running. The first run needs access to GitHub, your Python package index, and the container registry. On Windows, use a WSL shell with local Docker integration and Python 3.11 installed.
+Use Bash, Git, Python 3.11 with venv support, and Docker Compose v2 on a local Unix socket. Docker must be running. The first run needs authenticated Git access to the private enterprise lab and Certa repositories, plus access to your Python package index and the container registry. On Windows, use a WSL shell with local Docker integration and Python 3.11 installed.
 
 From the healthcare lab checkout, run:
 
