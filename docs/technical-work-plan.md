@@ -8,7 +8,7 @@
 
 | Task | Implement | Pass when |
 | --- | --- | --- |
-| **healthpilot1 · Local scaffold and fixture** | Add Docker Compose for FastAPI, HAPI FHIR R4 and PostgreSQL. Add API health/readiness and a repeatable seed for two fictional patients, one staff assignment, one discharge encounter and one approved instruction. Document startup, reset and verification. | Services become ready. Seeding twice produces the same fixture references and counts. Both patients exist and only the intended patient has the assignment. |
+| **healthpilot1 · Local scaffold and fixture** | Add Docker Compose for FastAPI, OpenEMR with MariaDB, and separate lab PostgreSQL. Add API health/readiness and a repeatable seed for two fictional patients, one staff assignment, one discharge encounter and one approved instruction. Document startup, reset and verification. | Services become ready. Seeding twice produces the same fixture references and counts. Both patients exist and only the intended patient has the assignment. |
 | **healthpilot2 · Patient scope and receipts** | Add case grants and the discharge-read endpoint. Bind requests to the executing identity and assigned case. Read only approved fields from the matching FHIR version. Persist allow and deny receipts before responding. Use local test identities for this slice. | The assigned read returns only approved fields. An unrelated or revoked grant yields a generic denial with no patient details. Each attempt has its own verifiable hospital receipt. |
 | **healthpilot3 · Patient Services and portal** | Add a bounded LangGraph workflow and the Hospital Operations Portal with case selection, run status, output and receipt views. Keep authorization inside the API and carry the case reference and a stable operation ID through dispatch. | Both patient-read scenarios run from the portal. A successful workflow run can display a denied business operation accurately. Portal and receipt references match. |
 | **healthpilot4 · First Certa evidence and assessment** | Register Patient Services and its owner. Publish runtime observations and independently publish hospital receipts from the audit outbox. Integrate the verified Certa contract and patient-scope assessment. | The exact allowed and denied actions link to their respective receipts. The assessment distinguishes authorization from successful boundary enforcement. Delayed delivery changes pending evidence to linked without duplicating the action. |
@@ -18,6 +18,14 @@
 | **healthpilot8 · Recording acceptance** | Reset the fixture, rehearse both UIs, and verify the successful journey, the denied read and delayed evidence. Capture the specific case, action, receipt and assessment references used in the demo. | The recording follows the same case across both tabs. Every displayed policy result has a verified source. Show Investigations only if the Finding and its evidence links are verified. |
 
 `healthpilot1` through `healthpilot3` can run locally against the synthetic fixture. `healthpilot4` is the first standalone two-UI demo and the integration gate before extending the journey.
+
+## `healthpilot 1.0` · OpenEMR baseline
+
+- Record the [enterprise lab PR #48 review snapshot](https://github.com/Abel7888/certa-enterprise-lab/tree/83fdbf78ff00926bdb52c9c852db5cc369b4d689/healthcare) as the source. Use the full commit SHA `83fdbf78ff00926bdb52c9c852db5cc369b4d689` as the reference, record the exact Compose image versions from that snapshot, and keep upstream history in its source repository.
+- Identify the minimum reusable setup in the snapshot’s `healthcare/compose.yml`, `healthcare/openemr.py` and fixture instructions. Keep healthcare lab changes in this repo. Use only the OpenEMR/MariaDB pieces needed for the local FHIR integration.
+- Define the storage split. The lab repo holds the synthetic fixture and seed script. OpenEMR holds the two fictional patients, encounter and discharge document in its clinical store. Lab PostgreSQL holds staff assignments, grants, workflow state and receipts.
+- Record the rehearsal baseline precisely. The authenticated assigned-patient call read a FHIR `Patient` resource. The unrelated-patient call was denied before it reached OpenEMR.
+- Identify the smallest discharge integration for `healthpilot2`. Seed one approved discharge document tied to Patient A and the encounter. Verify the pinned FHIR document and content read path. Bind the exact document to the hospital approval record, retrieve it through the Hospital API, and keep its text out of Certa evidence.
 
 ## Lab and Certa handoff
 
