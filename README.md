@@ -34,3 +34,7 @@ In the recording, spend the most time on the patient-scope decision and its evid
 The [technical work plan](docs/technical-work-plan.md) defines `healthpilot1` through `healthpilot8`, with acceptance checks and the Certa platform handoff.
 
 Start with [`healthpilot 1.0`](docs/technical-work-plan.md#healthpilot-10--openemr-baseline) to pin the OpenEMR baseline for the local hospital and repeatable two-patient fixture. The first two-UI acceptance gate is `healthpilot4`, when each patient-read action can be matched to its hospital receipt in Certa.
+
+## Capability checkpoint and pilot lessons
+
+[Healthcare capabilities and lessons](docs/healthcare-capabilities-and-lessons.md) records the reusable Certa additions, disposable verification, source ownership and remaining merge/hosted gates. Keep Certa H1–H4 separate from lab healthpilot numbering. Append connected-pilot lessons only after testing, with exact release and evidence references; do not treat rehearsal success as hosted acceptance.
