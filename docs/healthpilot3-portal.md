@@ -4,10 +4,15 @@ The local portal opens one fictional discharge follow-up case. Run the approved 
 
 ## Run locally
 
-Use the healthcare lab's portal branch, Python 3.11, a local Docker Unix socket and a separate, unchanged enterprise lab checkout at `83fdbf78ff00926bdb52c9c852db5cc369b4d689`. From the healthcare lab root, point `H1_LAB_ROOT` to that checkout.
+Use the healthcare lab's portal branch, Python 3.11, a local Docker Unix socket and a separate, unchanged enterprise lab checkout at `83fdbf78ff00926bdb52c9c852db5cc369b4d689`. The enterprise lab is private. Authenticate Git with an account that can read it, then run from the healthcare lab root. If you already have the clean pinned checkout, set `H1_LAB_ROOT` to it and skip the three Git commands.
 
 ```bash
-export H1_LAB_ROOT="/absolute/path/to/certa-enterprise-lab"
+export H1_LAB_ROOT="$HOME/certa-enterprise-healthpilot3"
+git init "$H1_LAB_ROOT"
+git -C "$H1_LAB_ROOT" fetch --depth 1 https://github.com/Abel7888/certa-enterprise-lab.git \
+  83fdbf78ff00926bdb52c9c852db5cc369b4d689
+git -C "$H1_LAB_ROOT" checkout --detach FETCH_HEAD
+
 python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r "$H1_LAB_ROOT/healthcare/requirements.txt"
