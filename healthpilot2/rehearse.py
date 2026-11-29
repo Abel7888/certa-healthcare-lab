@@ -14,7 +14,6 @@ from typing import TypedDict
 from uuid import uuid4
 
 import httpx
-from agent_audit_sdk import Agent
 from langgraph.graph import END, START, StateGraph
 
 
@@ -51,8 +50,11 @@ def run_agent():
 
     config = json.load(sys.stdin)
     identity = config["identity"]
-    reporter = Agent(identity["agent_ref"], config["runtime_key"], config["endpoint"],
-                     raise_on_error=True) if config["runtime_key"] else None
+    reporter = None
+    if config["runtime_key"]:
+        from agent_audit_sdk import Agent
+
+        reporter = Agent(identity["agent_ref"], config["runtime_key"], config["endpoint"], raise_on_error=True)
 
     def read(state):
         payload = {field: state[field] for field in ("patient_ref", "operation_id", "requested_document")}
@@ -187,6 +189,8 @@ def rehearse(joint):
                     "hospital_evidence": [row["openemr_read"] for row, _ in collected], "document_version": version,
                     "version_rejection_checks": "passed"}
         if joint:
+            from agent_audit_sdk import Agent
+
             collector = Agent(identity["agent_ref"], env["HC_HOSPITAL_KEY"], endpoint, raise_on_error=True)
             evidence["decisions"] = [collector.report_healthcare_hospital_decision(row) for row, _ in collected]
         print(json.dumps(evidence), flush=True)
