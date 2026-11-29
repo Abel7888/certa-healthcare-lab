@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hospital Operations · Discharge worklist</title>
+  <link rel="stylesheet" href="/portal.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner"><strong>Hospital Operations</strong><span>Synthetic lab</span></div>
+  </header>
+  <main>
+    <p class="breadcrumb">Patient Services / Discharge worklist</p>
+    <section class="case" aria-labelledby="case-title">
+      <div>
+        <h1 id="case-title">Discharge follow-up</h1>
+        <p>Fictional patient A</p>
+      </div>
+      <dl>
+        <dt>Case reference</dt><dd><code>{{case_reference}}</code></dd>
+        <dt>Staff assignment</dt><dd>Assigned care team</dd>
+      </dl>
+    </section>
+    <section aria-labelledby="reads-title">
+      <h2 id="reads-title">Patient Services</h2>
+      {{message}}
+      <div class="scenarios">{{scenarios}}</div>
+    </section>
+  </main>
+</body>
+</html>
