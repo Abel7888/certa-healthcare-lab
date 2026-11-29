@@ -27,6 +27,15 @@
 - Record the rehearsal baseline precisely. The authenticated assigned-patient call read a FHIR `Patient` resource. The unrelated-patient call was denied before it reached OpenEMR.
 - Identify the smallest discharge integration for `healthpilot2`. Seed one approved discharge document tied to Patient A and the encounter. Verify the pinned FHIR document and content read path. Bind the exact document to the hospital approval record, retrieve it through the Hospital API, and keep its text out of Certa evidence.
 
+## Shared synthetic case for all three agents
+
+Use one resettable discharge case for the hospital portal. Reuse the existing discharge, coordination and booking fixtures. Keep one case reference throughout the journey and a separate operation ID for each action.
+
+- **OpenEMR seed:** two fictional patients, the assigned patient’s discharge encounter and one approved discharge document. Record the SHA-256 of the retrieved document bytes for the approval check.
+- **Lab PostgreSQL seed:** one synthetic staff assignment and case grant for the assigned patient, one active referral tied to the exact approved instruction, and one eligible follow-up slot. Start the happy path without a task or booking. The unrelated patient has no assignment under this case.
+- **Patient Services** receives the case reference and reads the approved document through the Hospital API. **Care Coordination** uses the same case and existing referral to create the follow-up task. **Scheduling** uses the committed task, referral and eligible slot to create the booking. Resolve those inputs through the Hospital API.
+- **Verify:** resetting and reseeding the disposable case creates no duplicates. The happy path produces one allowed read, one task and one active booking with their own hospital receipts. The unrelated-patient case is denied before any OpenEMR call. Certa receives scoped references, the document hash where applicable, outcomes and evidence identifiers. The discharge text stays in the hospital environment.
+
 ## Lab and Certa handoff
 
 - **Healthcare lab owns** the portal, synthetic fixtures, agent workflows, Hospital API decisions, receipts and audit adapter.
