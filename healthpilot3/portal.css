@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #182d35;
+  background: #f3f6f6;
+  font-size: 16px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.masthead { background: #153c41; color: white; }
+.masthead-inner {
+  max-width: 72rem;
+  margin: auto;
+  padding: 1.1rem clamp(1rem, 4vw, 3rem);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.masthead span { color: #c0dfdb; font-size: .88rem; }
+main { max-width: 72rem; margin: auto; padding: 1.75rem clamp(1rem, 4vw, 3rem) 3rem; }
+.breadcrumb { color: #4b6268; font-size: .9rem; margin: 0 0 1rem; }
+.case, article {
+  background: white;
+  border: 1px solid #cedbdc;
+  border-radius: .75rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+.case { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; }
+.case p { color: #4b6268; margin: .4rem 0 0; }
+h1, h3 { margin: 0; }
+h1 { font-size: clamp(1.5rem, 4vw, 2.25rem); letter-spacing: -.035em; }
+h2 { font-size: 1.25rem; margin: 1.75rem 0 .85rem; }
+h3 { font-size: 1rem; }
+.scenarios { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+article form { margin: .85rem 0 1.1rem; }
+button {
+  min-height: 2.75rem;
+  border: 1px solid #176259;
+  border-radius: .4rem;
+  background: #176259;
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  padding: .55rem .85rem;
+  cursor: pointer;
+}
+article:last-child button { background: white; color: #164c46; }
+button:focus-visible { outline: 3px solid #167f71; outline-offset: 3px; }
+button:hover { filter: brightness(.92); }
+.empty { color: #4b6268; border-top: 1px solid #dae5e4; padding-top: 1rem; }
+.result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem .8rem; padding: .6rem .75rem; border-radius: .35rem; font-size: .9rem; }
+.allowed { color: #14523e; background: #e2f2e8; }
+.denied, .error { color: #7a3820; background: #fbede5; }
+.error { padding: .75rem; }
+.instruction { line-height: 1.5; }
+dl { margin: 1rem 0 0; display: grid; gap: .5rem .8rem; grid-template-columns: auto minmax(0, 1fr); align-content: start; font-size: .875rem; }
+.case dl { margin: 0; }
+dt { color: #4b6268; }
+dd { margin: 0; overflow-wrap: anywhere; }
