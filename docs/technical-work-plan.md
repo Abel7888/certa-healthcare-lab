@@ -14,8 +14,8 @@ The walkthrough follows one fictional patient in the Hospital Operations Portal.
 | **healthpilot2 · Discharge read** | Approved synthetic attachment retrieval, unrelated-patient denial and receipts passed in the disposable rehearsal. | Repeat in the integrated case against the exact approved document version. |
 | **healthpilot3 · Hospital worklist** | Both Patient Services scenarios passed through the earlier portal against real local OpenEMR. Worklist, timeline and clinical-source panel changes are drafted. | Verify the redesigned portal, matching receipt links and unrelated-patient result. |
 | **healthpilot4 · Certa evidence links** | The opt-in portal wiring passed simulated response checks. Independent receipts and assessment history passed separately in backend rehearsals. | Verify exact portal-to-Certa Actions, fingerprints, receipts and preserved unknown assessments during hosted acceptance. |
-| **healthpilot5 · Care Coordination** | Backend task creation and replay passed. The shared-case portal control is drafted against the existing Hospital API. | Run from the worklist after an approved discharge read. Verify one committed task and its receipt, then connect the separate executor and task reporting. |
-| **healthpilot6 · Scheduling** | Backend booking and replay passed. | Wire the booking control to the committed task on the same referral. Verify one active appointment after replay and show its receipt. |
+| **healthpilot5 · Care Coordination** | Backend task creation and replay passed. The shared-case portal control passed its HTTP test using the existing Hospital API, real PostgreSQL and a simulated OpenEMR response. | Run from the worklist after an approved discharge read. Verify one committed task and its receipt, then connect the separate executor and task reporting. |
+| **healthpilot6 · Scheduling** | Backend booking and portal HTTP replay passed. One task, booking and slot reservation remained after replay in the shared-case database. | Verify the receipt and replay from the hosted browser using live synthetic OpenEMR and each agent’s scoped Certa reporting. |
 | **healthpilot7 · Private hosting and Entra** | One isolated Azure Linux VM with Docker Compose is proposed for the first walkthrough. Provisioning and live identity checks are pending. | Host the hospital simulator in isolated Azure, connect a dedicated Certa workspace, and verify staff sign-in, separate workload identities, independent collection and recovery. |
 | **healthpilot8 · Rehearse and record** | Walkthrough defined. | Briefly show the fictional OpenEMR document. Run the three-agent journey and the denial scenario. Verify both UIs, exact evidence links and final reviewer sign-off before recording. |
 
@@ -54,6 +54,14 @@ For `healthpilot7`, the proposed first walkthrough uses one isolated Azure Linux
 | Private services on the VM | Keep OpenEMR and MariaDB private for fictional clinical records. Keep PostgreSQL private for referrals, tasks, bookings and hospital receipts. |
 | Hosted Certa | Connect a dedicated healthcare pilot workspace. Reviewers use the second browser tab to open the matching Actions, policies, assessments and evidence. |
 
+### Hosted implementation handoff
+
+Use the work in healthcare lab PR #13 as the portal baseline. Reuse the merged three-executor rehearsal in PR #9 for route-scoped dispatch, identities and independent receipts. Adapt the portal to call that orchestration for the assigned discharge, task and booking steps. Use the existing case, assignment, referral, task and slot constraints. Keep the blocked unrelated-patient request as a separate demo scenario. Keep approved clinical text in the hospital.
+
+Prepare a Docker Compose deployment for an isolated Azure Linux VM, with a protected HTTPS endpoint for the hospital portal and private OpenEMR, databases and Hospital API. Build on the hosted readiness checklist in [h4-0-hosted-readiness.md](h4-0-hosted-readiness.md). Confirm the Azure subscription, resource group and budget before provisioning. Confirm deployed Certa compatibility, the dedicated synthetic healthcare workspace and separate reporting sources before connecting it. Keep finance and its evidence untouched.
+
+Acceptance requires two browser-reachable URLs and reviewer sign-in. Run the three steps from the portal on one fictional case, verify the separate denial and one active booking after retry, then match each exact Certa Action to its independent receipt. Verify Entra staff and executor provenance, policy revisions, preserved unknown assessments, collector isolation and recovery. Report local, hosted and recording acceptance separately.
+
 ## Shared synthetic case for all three agents
 
 Use one resettable discharge case for the hospital portal. Reuse the existing discharge, coordination and booking fixtures. Keep one case reference throughout the journey and a separate operation ID for each action.
@@ -74,4 +82,4 @@ Use one resettable discharge case for the hospital portal. Reuse the existing di
 
 Work on one task at a time. Read its row and the relevant architecture section. Inspect the files and contracts needed for that task. Reuse existing code. Keep local regression runs deterministic and independent of model calls. After each change, report the files changed, the commands run, what passed and any open dependency.
 
-**Current slice** · Review and test the shared-case Care Coordination control, then add Scheduling.
+**Current slice** · Connect the task and booking controls to the separate executor and collector paths. Then rehearse the integrated case in the private hosted pilot.
