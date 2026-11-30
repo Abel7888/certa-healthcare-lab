@@ -140,7 +140,14 @@ class CertaEvidence:
                     or record["operation_id"] != result["operation"] or record["source_event_id"] != result["receipt"]
                     or record["decision"] != expected):
                 raise ValueError("The exact Certa Action did not verify the hospital decision")
-            evidence.update(action=event, fingerprint=fingerprint, url=f"{self.web}/api{path}")
+            identity = row["identity"]
+            evidence.update(action=event, fingerprint=fingerprint, url=f"{self.web}/api{path}",
+                            verified={"result": row["result"], "assessment": row["assessment_id"],
+                                      "unknown_assessment": initial["assessment_id"],
+                                      "policy": f'{row["policy"]["id"]} (revision {row["policy"]["revision"]})',
+                                      "requester": identity["requester"]["ref"],
+                                      "executor": identity["executing_identity"]["principal_ref"],
+                                      "owner": identity["accountable_owner"]["value"], "agent": agent})
             return
 
 

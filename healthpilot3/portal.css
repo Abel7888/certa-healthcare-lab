@@ -91,3 +91,12 @@ dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
 }
+.next-action { margin: 0; padding: .75rem 1rem; border-radius: .5rem; background: #fff7df; border: 1px solid #e6c766; }
+.next-action span { font-weight: 700; margin-inline-end: .5rem; }
+.next-action.done { background: #e2f2e8; border-color: #9fcfb3; }
+.certa { margin-top: .85rem; padding: .6rem .75rem; border-radius: .35rem; border: 1px dashed #9fb8b4; }
+.certa.verified { border: 1px solid #9fcfb3; background: #f3faf6; }
+.certa p { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+.open-certa { font-weight: 700; }
+.attempt { margin-top: .85rem; }
+.attempt summary { cursor: pointer; }

@@ -42,6 +42,7 @@ class DischargeCase:
         self.task = None
         self.scheduling = None
         self.booking = None
+        self.booking_history = []
         self.write_evidence = {}
 
     def run(self, scenario):
@@ -147,34 +148,68 @@ def render(case, csrf, show_pilot=False):
         case_status = "Follow-up task needed"
     return (ASSETS / "index.html").read_text(encoding="utf-8").replace(
         "{{case_reference}}", html.escape(case.reference)
-    ).replace("{{case_status}}", case_status).replace("{{message}}", message).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
+    ).replace("{{case_status}}", case_status).replace("{{message}}", message + next_action(case)).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
         "{{pilot_open}}", "open" if show_pilot or "unrelated" in case.results else ""
     ).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
 
 
 def render_evidence(result, key, csrf):
-    details = ""
-    if "certa" in result:
-        evidence = result["certa"]
-        if "url" in evidence:
-            url = html.escape(evidence["url"], quote=True)
-            action_id = html.escape(evidence["action"])
-            fingerprint = html.escape(evidence["fingerprint"])
-            details += f"""
-              <p><a href="{url}" target="_blank" rel="noopener">Open verified Certa Action context</a></p>
-              <dl><dt>Action ID</dt><dd><code>{action_id}</code></dd>
-              <dt>Fingerprint</dt><dd><code>{fingerprint}</code></dd></dl>"""
-        else:
-            status = "Pending Certa evidence" if "observation_id" in evidence else "Certa report ready to send"
-            if evidence.get("error"):
-                status = "Certa check failed. Check the terminal and retry."
-            details += f"""
-              <form action="/evidence" method="post">
+    if "certa" not in result:
+        return ""
+    evidence = result["certa"]
+    if "url" in evidence:
+        verified = evidence.get("verified", {})
+        rows = [("Certa Action", evidence["action"]), ("Fingerprint", evidence["fingerprint"]),
+                ("Assessment", f'{verified.get("result", "verified")} · {verified.get("assessment", "")}'),
+                ("Earlier unknown assessment", verified.get("unknown_assessment", "")),
+                ("Agent", verified.get("agent", "")), ("Requester", verified.get("requester", "")),
+                ("Executor", verified.get("executor", "")), ("Owner", verified.get("owner", "")),
+                ("Policy", verified.get("policy", ""))]
+        cells = "".join(f"<dt>{label}</dt><dd><code>{html.escape(value)}</code></dd>" for label, value in rows if value)
+        return f"""
+              <div class="certa verified" id="{key}-certa">
+                <p><strong>Verified in Certa</strong>
+                  <a class="open-certa" href="{html.escape(evidence['url'], quote=True)}" target="_blank" rel="noopener">Open in Certa</a></p>
+                <dl>{cells}</dl>
+              </div>"""
+    if csrf is None:
+        return '<p class="certa" role="status">Certa evidence was not verified for this earlier attempt.</p>'
+    if evidence.get("error"):
+        status = "Certa check failed. Check the terminal and retry."
+    elif "decision_id" in evidence:
+        status = "Hospital receipt sent to Certa. Check again for the assessment."
+    elif "observation_id" in evidence:
+        status = "Runtime report sent. Check again once Certa links the Action."
+    else:
+        status = "Certa report ready to send"
+    return f"""
+              <form class="certa" id="{key}-certa" action="/evidence" method="post">
                 <p role="status">{status}</p>
                 <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
                 <button name="scenario" value="{key}">Check Certa evidence</button>
               </form>"""
-    return details
+
+
+def next_action(case):
+    def pending(result, key, label):
+        if result and "certa" in result and "url" not in result["certa"]:
+            return f"Check Certa evidence for the {label}", f"#{key}-certa"
+        return None
+    assigned = case.results.get("assigned")
+    steps = [
+        (not assigned, ("Read the approved discharge instructions", "#workflow-title")),
+        (True, pending(assigned, "assigned", "approved read")),
+        (True, pending(case.results.get("unrelated"), "unrelated", "unrelated-patient denial")),
+        (case.coordination and not case.task, ("Create the follow-up task", "#coordination-title")),
+        (True, pending(case.task, "task", "follow-up task")),
+        (case.scheduling and case.task and not case.booking, ("Book the follow-up appointment", "#scheduling-title")),
+        (True, pending(case.booking, "booking", "latest booking attempt")),
+    ]
+    for condition, step in steps:
+        if condition and step:
+            label, anchor = step
+            return f'<p class="next-action" role="status"><span>Next action</span> <a href="{anchor}">{label}</a></p>'
+    return '<p class="next-action done" role="status"><span>Next action</span> All case steps are verified</p>'
 
 
 def render_timeline(events):
@@ -244,6 +279,14 @@ def render_scheduling(case, csrf):
             <dt>Hospital receipt</dt><dd><code>{receipt}</code></dd>
           </dl>"""
         content += render_evidence(booking, "booking", csrf)
+        for number, earlier in enumerate(case.booking_history, 1):
+            outcome = "Appointment booked" if earlier["status"] == 201 else "Existing appointment confirmed"
+            fields = "".join(f"<dt>{label}</dt><dd><code>{html.escape(earlier[field])}</code></dd>"
+                             for label, field in (("Appointment", "appointment_id"), ("Attempt ID", "operation"),
+                                                  ("Hospital receipt", "receipt")))
+            content += f"""
+          <details class="attempt"><summary>Earlier attempt {number}: {outcome} · HTTP {earlier['status']}</summary>
+            <dl>{fields}</dl>{render_evidence(earlier, f"booking-{number}", None)}</details>"""
     return f"""
       <section class="workflow" aria-labelledby="scheduling-title">
         <h2 id="scheduling-title">Scheduling</h2>
@@ -308,6 +351,8 @@ class PortalHandler(BaseHTTPRequestHandler):
                 result = self.case.scheduling.book(self.case.task)
                 if "booking" in self.case.write_evidence:
                     result["certa"] = {"observation": result["observation"]}
+                if self.case.booking:
+                    self.case.booking_history.append(self.case.booking)
                 self.case.booking = result
                 self.case.failed = False
             except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
