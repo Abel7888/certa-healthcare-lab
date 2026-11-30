@@ -2,6 +2,8 @@
 
 A synthetic hospital pilot for reviewing how AI agents access patient records, carry out approved work, and leave evidence that hospital staff and governance reviewers can verify.
 
+[Healthpilot2 handoff](HANDOFF.md) covers the disposable OpenEMR discharge read, the Certa evidence chain and the exact source pins.
+
 ## What the healthcare pilot should prove
 
 **A hospital can let three agents help with discharge follow-up while keeping control over which patient they can access, what they can do, and how their actions are reviewed.** Follow one fictional patient from discharge instructions to a booked appointment. Then switch from the Hospital Operations Portal to the separate Certa healthcare workspace and reconstruct the same case.
