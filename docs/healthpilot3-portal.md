@@ -50,3 +50,15 @@ Install the pinned hospital database requirements into the standalone portal ven
 The portal seeds one active referral bound to the same synthetic patient and approved discharge attachment. Before the discharge read, a task submission must return HTTP 403. After the approved read, select **Create follow-up task**. Verify one committed task, operation ID and hospital receipt. Repeating the same submission uses the original operation ID and the Hospital API's existing replay handling. The ephemeral PostgreSQL store is stopped during portal cleanup.
 
 This slice invokes the verified Care Coordination Hospital API from the portal. Wiring the separate executor and Certa reporting for the task and adding Scheduling to this screen remain open.
+
+## Local shared-case Scheduling slice
+
+Use the same hospital PostgreSQL requirements as Care Coordination. Start the portal with `--scheduling` to enable both task and booking controls.
+
+```bash
+.venv/bin/python -m healthpilot3.portal --scheduling --port 18765
+```
+
+Read the approved discharge instructions, create the task, then select **Book follow-up**. The portal uses the same patient, referral and committed task for the eligible synthetic slot. Verify HTTP 201, the appointment and a hospital receipt. Select **Retry booking** to verify HTTP 200, the original appointment, a new attempt receipt and one active booking. The booking control stays unavailable until the task has a verified receipt.
+
+The portal HTTP check passed using the real Hospital APIs and PostgreSQL on loopback, the Patient Services graph, and simulated OpenEMR responses. PostgreSQL retained one task, one booking and one slot reservation. The test used a TCP test adapter for embedded PostgreSQL because the executor blocks Unix sockets. Live OpenEMR, browser and Certa acceptance of the complete shared-case portal remain pending. The task and booking controls call the Hospital APIs from the portal. Distinct executor processes and Certa reporting for the write steps are part of the hosted integration.
