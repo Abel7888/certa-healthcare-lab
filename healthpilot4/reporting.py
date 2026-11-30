@@ -59,6 +59,16 @@ def publish(mode):
             if row["operation_id"] == payload["operation"]
             and row["source_event_id"] == payload["hospital_receipt"]
         ]
+    elif mode in ("task", "booking"):
+        if mode == "task":
+            from healthpilot5.store import collect
+        else:
+            from healthpilot6.store import collect
+
+        route = "hospital-decisions"
+        record = collect(payload["dsn"])[payload["operation"]]
+        if record["source_event_id"] != payload["hospital_receipt"]:
+            raise ValueError("Hospital receipt did not match the executor operation")
     else:
         raise ValueError("Invalid evidence publisher")
     base = loopback_origin(payload["base"])
@@ -66,18 +76,18 @@ def publish(mode):
 
 
 class CertaEvidence:
-    def __init__(self, env):
+    def __init__(self, env, source=None):
         if env.get("H1_DISPOSABLE_STACK") != "1":
             raise ValueError("Certa reporting requires H1_DISPOSABLE_STACK=1")
         self.base = gateway_origin(env["HC_CERTA_ENDPOINT"])
         self.web = loopback_origin(env["HC_CERTA_WEB_ORIGIN"])
-        self.runtime_key = env["HC_RUNTIME_KEY"]
-        self.hospital_key = env["HC_HOSPITAL_KEY"]
+        self.runtime_key = source["runtime_key"] if source else env["HC_RUNTIME_KEY"]
+        self.hospital_key = source["hospital_key"] if source else env["HC_HOSPITAL_KEY"]
         self.reviewer = {"Authorization": f"Bearer {env['HC_REVIEWER_TOKEN']}"}
         if not self.runtime_key or not self.hospital_key or self.runtime_key == self.hospital_key or not env["HC_REVIEWER_TOKEN"]:
             raise ValueError("Separate runtime, hospital and reviewer credentials are required")
 
-    def advance(self, result, journal):
+    def advance(self, result, journal, stage="hospital"):
         evidence = result["certa"]
         observation = evidence["observation"]
         if "observation_id" not in evidence:
@@ -110,15 +120,16 @@ class CertaEvidence:
             raise ValueError("The earlier unknown assessment changed")
 
         if "decision_id" not in evidence:
-            accepted = reporting_process("hospital", base=self.base, key=self.hospital_key,
-                                         journal=str(journal), operation=result["operation"],
+            location = {"journal": str(journal)} if stage == "hospital" else {"dsn": journal}
+            accepted = reporting_process(stage, base=self.base, key=self.hospital_key,
+                                         **location, operation=result["operation"],
                                          hospital_receipt=result["receipt"])
             if accepted["source_event_id"] != result["receipt"]:
                 raise ValueError("Certa hospital receipt did not match the journal")
             evidence["decision_id"] = str(UUID(accepted["decision_id"]))
             return
 
-        expected = "allowed" if result["status"] == 200 else "denied"
+        expected = "allowed" if result["status"] in (200, 201) else "denied"
         for row in matching:
             hospital = row["hospital_evidence"]
             if hospital["state"] != "verified" or hospital["id"] != evidence["decision_id"]:
