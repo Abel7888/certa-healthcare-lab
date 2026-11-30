@@ -14,8 +14,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import httpx
 from healthpilot2.rehearse import FIXTURE, load_pinned_h1
 
 SCENARIOS = {
@@ -27,13 +28,14 @@ MAX_FORM = 1024
 
 
 class DischargeCase:
-    def __init__(self, journal, config, patients):
+    def __init__(self, journal, config, patients, certa=None):
         self.journal = journal
         self.config = config
         self.patients = patients
         self.reference = f"DC-{uuid4().hex[:8].upper()}"
         self.results = {}
         self.failed = False
+        self.certa = certa
 
     def run(self, scenario):
         from healthcare.hospital import collect_hospital_decisions
@@ -67,6 +69,12 @@ class DischargeCase:
             "status": read["status"], "operation": operation, "receipt": receipt["source_event_id"],
             "upstream": upstream, "follow_up": self.config["follow_up"] if version else None,
         }
+        if self.certa:
+            observation = read["observation"]
+            if (observation["operation_id"] != operation or observation["patient_ref"] != receipt["patient_ref"]
+                    or observation["requested_document"] != receipt["requested_document"]):
+                raise ValueError("Runtime report did not match the hospital receipt")
+            self.results[scenario]["certa"] = {"observation": observation}
 
 
 def render(case, csrf):
@@ -92,6 +100,26 @@ def render(case, csrf):
                 <dt>Operation ID</dt><dd><code>{html.escape(result['operation'])}</code></dd>
                 <dt>Hospital receipt</dt><dd><code>{html.escape(result['receipt'])}</code></dd>
               </dl>"""
+            if "certa" in result:
+                evidence = result["certa"]
+                if "url" in evidence:
+                    url = html.escape(evidence["url"], quote=True)
+                    action_id = html.escape(evidence["action"])
+                    fingerprint = html.escape(evidence["fingerprint"])
+                    details += f"""
+                      <p><a href="{url}" target="_blank" rel="noopener">Open verified Certa Action context</a></p>
+                      <dl><dt>Action ID</dt><dd><code>{action_id}</code></dd>
+                      <dt>Fingerprint</dt><dd><code>{fingerprint}</code></dd></dl>"""
+                else:
+                    status = "Pending Certa evidence" if "observation_id" in evidence else "Certa report ready to send"
+                    if evidence.get("error"):
+                        status = "Certa check failed. Check the terminal and retry."
+                    details += f"""
+                      <form action="/evidence" method="post">
+                        <p role="status">{status}</p>
+                        <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
+                        <button name="scenario" value="{key}">Check Certa evidence</button>
+                      </form>"""
         cards.append(f"""
           <article>
             <h3>{label}</h3>
@@ -143,7 +171,7 @@ class PortalHandler(BaseHTTPRequestHandler):
         return self.reply(404, "Page unavailable")
 
     def do_POST(self):
-        if not self.local_host() or self.path != "/run":
+        if not self.local_host() or self.path not in ("/run", "/evidence"):
             return self.reply(404, "Page unavailable")
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -156,6 +184,18 @@ class PortalHandler(BaseHTTPRequestHandler):
                 return self.reply(403, "Scenario request rejected")
         except (KeyError, ValueError):
             return self.reply(400, "Invalid scenario request")
+        if self.path == "/evidence":
+            result = self.case.results.get(scenario, {})
+            if not self.case.certa or "certa" not in result:
+                return self.reply(404, "Certa evidence unavailable")
+            if "url" not in result["certa"]:
+                try:
+                    self.case.certa.advance(result, self.case.journal)
+                    result["certa"].pop("error", None)
+                except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
+                    result["certa"]["error"] = True
+                    print(f"Certa evidence check failed ({type(exc).__name__}).", file=sys.stderr, flush=True)
+            return self.reply(303, location="/")
         self.case.results.pop(scenario, None)
         try:
             self.case.run(scenario)
@@ -166,7 +206,7 @@ class PortalHandler(BaseHTTPRequestHandler):
         return self.reply(303, location="/")
 
 
-def serve(port):
+def serve(port, certa_mode=False):
     load_pinned_h1()
     from healthpilot2.hospital import hospital_server
     from healthpilot2.openemr_discharge import document_version
@@ -181,6 +221,23 @@ def serve(port):
         **{field: str(uuid4()) for field in ("requester_ref", "executing_tenant_ref", "executing_principal_ref")},
     }
     token = secrets.token_urlsafe(32)
+    certa = None
+    if certa_mode:
+        from healthpilot4.reporting import CertaEvidence
+
+        env = os.environ
+        certa = CertaEvidence(env)
+        configured = json.loads(env["HC_DOCUMENT"])
+        if configured["version_ref"] != document["version_ref"]:
+            raise ValueError("The Certa approval must match the seeded discharge document hash")
+        document.update({field: str(UUID(configured[field])) for field in ("encounter_ref", "document_ref")})
+        patients["assigned"] = str(UUID(env["HC_ASSIGNED_PATIENT_REF"]))
+        identity.update(
+            agent_ref=env["HC_AGENT_REF"],
+            requester_ref=str(UUID(env["HC_REQUESTER_REF"])),
+            executing_tenant_ref=str(UUID(env["HC_EXECUTING_TENANT_REF"])),
+            executing_principal_ref=str(UUID(env["HC_EXECUTING_PRINCIPAL_REF"])),
+        )
     print("Starting the disposable OpenEMR discharge fixture...", flush=True)
     with TemporaryDirectory(prefix="certa-healthpilot3-") as directory, PortalDischargeFixture() as fixture:
         fixture.seed_discharge()
@@ -190,7 +247,7 @@ def serve(port):
             config = {"identity": identity, "document": document, "hospital": endpoint,
                       "hospital_token": token, "follow_up": tomllib.loads(content.decode())["follow_up"],
                       "runtime_key": None, "endpoint": None}
-            case = DischargeCase(journal, config, patients)
+            case = DischargeCase(journal, config, patients, certa=certa)
             handler = partial(PortalHandler, case=case, csrf=secrets.token_urlsafe(32))
             with HTTPServer(("127.0.0.1", port), handler) as server:
                 print(f"Hospital Operations Portal: http://127.0.0.1:{server.server_port}", flush=True)
@@ -203,4 +260,6 @@ def serve(port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    serve(parser.parse_args().port)
+    parser.add_argument("--certa", action="store_true", help="Use a disposable loopback Certa stack")
+    args = parser.parse_args()
+    serve(args.port, args.certa)
