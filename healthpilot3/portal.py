@@ -69,6 +69,7 @@ class DischargeCase:
         self.results[scenario] = {
             "status": read["status"], "operation": operation, "receipt": receipt["source_event_id"],
             "decided_at": receipt["decided_at"],
+            "document_version": receipt["retrieved_document"]["version_ref"] if version else None,
             "upstream": upstream, "follow_up": self.config["follow_up"] if version else None,
         }
         if self.certa:
@@ -92,11 +93,24 @@ def render(case, csrf, show_pilot=False):
             instruction = (
                 f'<p class="instruction">{html.escape(result["follow_up"])}</p>' if allowed else ""
             )
+            clinical_source = ""
+            if allowed:
+                version = html.escape(result["document_version"])
+                clinical_source = f"""
+                  <details>
+                    <summary>Clinical source record</summary>
+                    <dl>
+                      <dt>System</dt><dd>OpenEMR</dd>
+                      <dt>Retrieval</dt><dd>FHIR DocumentReference and Binary</dd>
+                      <dt>Approved attachment version</dt><dd><code>{version}</code></dd>
+                    </dl>
+                  </details>"""
             details = f"""
               <div class="result {'allowed' if allowed else 'denied'}" aria-live="polite">
                 <strong>{outcome}</strong><span>HTTP {result['status']}</span>
               </div>
               {instruction}
+              {clinical_source}
               <dl id="{key}-receipt">
                 <dt>OpenEMR</dt><dd>{upstream}</dd>
                 <dt>Operation ID</dt><dd><code>{html.escape(result['operation'])}</code></dd>
