@@ -71,13 +71,13 @@ def wait_http(client, url, label, process=None, seconds=45):
     raise RuntimeError(f"{label} did not become ready")
 
 
-def scenario(harness, repo, lab_python, portal_port, web_port, password):
+def scenario(harness, repo, lab_python, portal_port, web_port, password, shared_case=False):
     from jose import jwt
     from passlib.context import CryptContext
     import psycopg2
     from sqlalchemy.engine import make_url
 
-    url, _, _, _, admin, _, reviewer, _, _, _, agent_id, _ = harness.seed()
+    url, _, org, _, admin, _, reviewer, _, _, _, agent_id, _ = harness.seed()
     os.environ["DATABASE_URL"] = url
     os.environ["BG_WORKER_DATABASE_URL"] = make_url(url).set(
         username="bg_worker", password=os.environ["RLS_BG_WORKER_PASSWORD"],
@@ -111,22 +111,34 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password):
             post(f"healthcare/sources/{registered}/keys", {"api_key_id": key["id"]}, 204)
             return registered, key["secret_key"]
 
-        _, runtime = source("runtime")
-        hospital_id, hospital = source("hospital")
-        connection = post("enterprise-connections", {
-            "provider": "microsoft_entra", "display_name": "Synthetic Entra", "capabilities": ["identity"],
-            "external_tenant_or_account_id": identity["tenant"],
-        })
-        principal = post(f"enterprise-connections/{connection['id']}/identities", {
-            "external_identity_id": identity["principal"], "identity_type": "service_principal",
-            "display_name": "Synthetic portal executor", "lifecycle_status": "active",
-        })
-        post(f"agents/{identity['agent_ref']}/enterprise-identities/{principal['id']}/relationships", {}, 201)
-        post("healthcare/patient-scope-policies", {
-            "schema_version": "healthcare-patient-scope.v2", "hospital_source_id": hospital_id,
-            "requester_ref": identity["requester_ref"], "assigned_patient_ref": patient,
-            "expected_revision": 0, "approved_document": document,
-        })
+        if shared_case:
+            from release.verify_executors import bind, register
+
+            referral = str(uuid4())
+            actors = register(url, org, identity["tenant"], identity["requester_ref"])
+            bind(client, admin_header, actors, {"patient_ref": patient, "referral_ref": referral,
+                                               "document": document}, identity["tenant"])
+            discharge = actors["discharge"]
+            runtime, hospital = discharge["runtime_key"], discharge["hospital_key"]
+            identity["agent_ref"] = discharge["identity"]["agent_ref"]
+            identity["principal"] = discharge["identity"]["executing_principal_ref"]
+        else:
+            _, runtime = source("runtime")
+            hospital_id, hospital = source("hospital")
+            connection = post("enterprise-connections", {
+                "provider": "microsoft_entra", "display_name": "Synthetic Entra", "capabilities": ["identity"],
+                "external_tenant_or_account_id": identity["tenant"],
+            })
+            principal = post(f"enterprise-connections/{connection['id']}/identities", {
+                "external_identity_id": identity["principal"], "identity_type": "service_principal",
+                "display_name": "Synthetic portal executor", "lifecycle_status": "active",
+            })
+            post(f"agents/{identity['agent_ref']}/enterprise-identities/{principal['id']}/relationships", {}, 201)
+            post("healthcare/patient-scope-policies", {
+                "schema_version": "healthcare-patient-scope.v2", "hospital_source_id": hospital_id,
+                "requester_ref": identity["requester_ref"], "assigned_patient_ref": patient,
+                "expected_revision": 0, "approved_document": document,
+            })
 
         web_env = {**os.environ, "GATEWAY_URL": base, "NEXT_TELEMETRY_DISABLED": "1"}
         web = stack.enter_context(service(["npm", "run", "dev", "--", "-p", str(web_port), "-H", "127.0.0.1"],
@@ -142,8 +154,14 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password):
                           HC_REQUESTER_REF=identity["requester_ref"], HC_EXECUTING_TENANT_REF=identity["tenant"],
                           HC_EXECUTING_PRINCIPAL_REF=identity["principal"], HC_ASSIGNED_PATIENT_REF=patient,
                           HC_DOCUMENT=json.dumps(document))
-        portal = stack.enter_context(service([str(lab_python), "-m", "healthpilot3.portal", "--certa",
-                                              "--port", str(portal_port)], LAB, portal_env, signal.SIGINT))
+        portal_args = [str(lab_python), "-m", "healthpilot3.portal", "--certa", "--port", str(portal_port)]
+        if shared_case:
+            portal_env.update(HC_REFERRAL_REF=referral, HC_WRITE_SOURCES=json.dumps({
+                name: {field: actors[name][field] for field in ("identity", "runtime_key", "hospital_key")}
+                for name in ("task", "booking")
+            }))
+            portal_args.append("--scheduling")
+        portal = stack.enter_context(service(portal_args, LAB, portal_env, signal.SIGINT))
         portal_origin = f"http://127.0.0.1:{portal_port}"
         wait_http(client, portal_origin, "Hospital portal", portal, seconds=600)
 
@@ -248,7 +266,7 @@ def run(args):
         try:
             harness.with_disposable_clickhouse(
                 lambda _: scenario(harness, repo, lab_python,
-                                   args.portal_port, args.web_port, password)
+                                   args.portal_port, args.web_port, password, args.shared_case)
             )
         except KeyboardInterrupt:
             pass
@@ -260,4 +278,5 @@ if __name__ == "__main__":
     parser.add_argument("--lab-python", type=Path, required=True)
     parser.add_argument("--portal-port", type=int, default=18765)
     parser.add_argument("--web-port", type=int, default=18766)
+    parser.add_argument("--shared-case", action="store_true", help="Enable all three separately scoped executors")
     run(parser.parse_args())
