@@ -19,6 +19,17 @@ H4.0 covers source review and the disposable run described in the [release manif
 
 The historical [Certa production blockers report](https://github.com/Abel7888/certa/blob/191b242a553e0acee91bd5e4530ed0e06b398a42/docs/production-blockers.md) is a starting point. At the pinned commit, a web Dockerfile and finance CI workflows exist. Recheck open infrastructure blockers against the actual hosted build and deployment record before relying on that audit.
 
+## H4.1 executor readiness
+
+The [three-executor rehearsal](h4-1-three-executors.md) adds disposable verification. Hosted status for every row remains unverified.
+
+| Boundary | H4.1 disposable evidence | Hosted prerequisite and owner |
+| --- | --- | --- |
+| Workload and role isolation | Patient Services, Care Coordination and Scheduling each ran in a separate process with one role bearer and one runtime source credential. Cross-role and substituted-case refusals produced no unauthorized effects. | Azure and hospital owners verify three distinct workload principals, one operation-specific Hospital API app role per principal, separate workload or vault credential references and network policy. With the issuer, audience and tenant checks above enabled, test the allowed operations, cross-role denials and revoked access on the real Hospital API. |
+| Provenance and handoff | Three scoped Certa registrations with distinct reviewed synthetic principals and owners share one requester and case. Handoffs preserve the patient, referral and approved hash plus each prior operation. | Hospital identity and Certa workspace admins verify one staff requester and all three actual tenant/principal mappings, action-time ownership, and separate agent-bound Certa runtime sources and keys. The portal owner verifies actual dispatch, case handoffs and reviewer links. |
+| Collector and custody | Separate local collector process and reporting keys, SQLite read-only collection and a PostgreSQL read role. Each hospital receipt binds to the exact intended executor and Action. | Hospital audit owner verifies an independently operated workload, three agent-bound hospital source bindings under collector custody, per-executor receipt lineage, durable checkpoint/restart and the recovery procedure from the H4.0 matrix. |
+| Reviewer | A non-admin reviewer confirmed three scoped Action histories, six assessments and individual identity/ownership provenance against the API before and after full reload. | Certa and hospital acceptance owners verify named least-privilege hosted reviewer access, scoped evidence and retention. |
+
 ## Proposed hosted change window
 
 1. **Inventory and approval.** The release owner records the PR ancestry, reviewed source SHAs, signed images, migration plan, authorized environments and private endpoints, pilot tenant and audiences, per-role owners, evidence retention, agreed RPO/RTO, a capped cost estimate, and a single synthetic case. Get separate approval from the Certa and hospital change owners for merge, deployment and migration, from Entra/secret owners for identity and grants, from the budget owner for paid use, and from the hospital operator for test calls. Record rollback authority and scope before scheduling. H4.0 preparation authorizes none of these hosted changes.
