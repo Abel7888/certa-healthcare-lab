@@ -21,6 +21,8 @@ python -m healthpilot3.portal
 
 From Windows, run the commands in Ubuntu-Certa with Docker Desktop running. Use `"$HOME/.local/bin/python3.11"` if the uv-managed Python is outside your PATH. Use a fresh virtual environment for the standalone portal so the pinned enterprise fixture namespace resolves as expected.
 
+On a cold start, the portal allows up to five minutes for the OpenEMR database to initialize. A timeout prints the disposable project's container status and the last database error code before cleanup.
+
 Open `http://127.0.0.1:8765` after the terminal prints the portal address. Use the printed loopback IP. The approved read should display HTTP 200, the synthetic follow-up text and a confirmed upstream read. The unrelated request should display HTTP 403 and “No request sent,” without discharge text in its result. Both should display distinct hospital receipts.
 
 Press Ctrl+C in the terminal to stop the portal and tear down its disposable OpenEMR project. This slice uses the existing local hospital journal. Certa action links are the next integration acceptance check in `healthpilot4`.
