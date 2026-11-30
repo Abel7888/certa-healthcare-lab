@@ -128,10 +128,6 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password):
             "expected_revision": 0, "approved_document": document,
         })
 
-        worker_code = ("import main,time; from app.services.healthcare_linker import link_cycle\n"
-                       "while True:\n    link_cycle()\n    time.sleep(2)\n")
-        worker = stack.enter_context(service([sys.executable, "-c", worker_code],
-                                             repo / "apps/correlation-engine", os.environ.copy()))
         web_env = {**os.environ, "GATEWAY_URL": base, "NEXT_TELEMETRY_DISABLED": "1"}
         web = stack.enter_context(service(["npm", "run", "dev", "--", "-p", str(web_port), "-H", "127.0.0.1"],
                                           repo / "apps/web", web_env))
@@ -150,6 +146,41 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password):
                                               "--port", str(portal_port)], LAB, portal_env, signal.SIGINT))
         portal_origin = f"http://127.0.0.1:{portal_port}"
         wait_http(client, portal_origin, "Hospital portal", portal, seconds=600)
+
+        ready = Path(os.environ["TMPDIR"]) / "healthcare-worker-ready"
+        worker_code = """
+import sys
+import time
+from pathlib import Path
+from psycopg2 import OperationalError
+import main
+from app.services.healthcare_linker import link_cycle
+
+ready = Path(sys.argv[1])
+failures = 0
+while True:
+    try:
+        link_cycle()
+    except OperationalError:
+        failures += 1
+        print(f"Waiting for the local Certa database ({failures}/6)...", flush=True)
+        if failures == 6:
+            raise RuntimeError("Local Certa database unavailable to the correlation worker") from None
+    else:
+        if not ready.exists():
+            ready.touch()
+        failures = 0
+    time.sleep(2)
+"""
+        worker = stack.enter_context(service([sys.executable, "-c", worker_code, str(ready)],
+                                             repo / "apps/correlation-engine", os.environ.copy()))
+        deadline = time.monotonic() + 60
+        while not ready.exists():
+            if worker.poll() is not None:
+                raise RuntimeError("Certa correlation worker exited before readiness")
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Certa correlation worker did not become ready")
+            time.sleep(1)
         print(f"Hospital portal: {portal_origin}\nCerta reviewer: {web_origin}/login")
         print(f"Synthetic reviewer email: {reviewer}@example.com", flush=True)
         while all(process.poll() is None for process in (worker, web, portal)):
