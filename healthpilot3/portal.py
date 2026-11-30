@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tomllib
+from datetime import datetime, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -67,6 +68,8 @@ class DischargeCase:
             raise ValueError("Hospital receipt did not match the document returned")
         self.results[scenario] = {
             "status": read["status"], "operation": operation, "receipt": receipt["source_event_id"],
+            "decided_at": receipt["decided_at"],
+            "document_version": receipt["retrieved_document"]["version_ref"] if version else None,
             "upstream": upstream, "follow_up": self.config["follow_up"] if version else None,
         }
         if self.certa:
@@ -77,8 +80,8 @@ class DischargeCase:
             self.results[scenario]["certa"] = {"observation": observation}
 
 
-def render(case, csrf):
-    cards = []
+def render(case, csrf, show_pilot=False):
+    cards = {}
     for key, (label, action) in SCENARIOS.items():
         result = case.results.get(key)
         if result is None:
@@ -90,12 +93,25 @@ def render(case, csrf):
             instruction = (
                 f'<p class="instruction">{html.escape(result["follow_up"])}</p>' if allowed else ""
             )
+            clinical_source = ""
+            if allowed:
+                version = html.escape(result["document_version"])
+                clinical_source = f"""
+                  <details>
+                    <summary>Clinical source record</summary>
+                    <dl>
+                      <dt>System</dt><dd>OpenEMR</dd>
+                      <dt>Retrieval</dt><dd>FHIR DocumentReference and Binary</dd>
+                      <dt>Approved attachment version</dt><dd><code>{version}</code></dd>
+                    </dl>
+                  </details>"""
             details = f"""
               <div class="result {'allowed' if allowed else 'denied'}" aria-live="polite">
                 <strong>{outcome}</strong><span>HTTP {result['status']}</span>
               </div>
               {instruction}
-              <dl>
+              {clinical_source}
+              <dl id="{key}-receipt">
                 <dt>OpenEMR</dt><dd>{upstream}</dd>
                 <dt>Operation ID</dt><dd><code>{html.escape(result['operation'])}</code></dd>
                 <dt>Hospital receipt</dt><dd><code>{html.escape(result['receipt'])}</code></dd>
@@ -120,7 +136,7 @@ def render(case, csrf):
                         <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
                         <button name="scenario" value="{key}">Check Certa evidence</button>
                       </form>"""
-        cards.append(f"""
+        cards[key] = f"""
           <article>
             <h3>{label}</h3>
             <form action="/run" method="post">
@@ -128,14 +144,29 @@ def render(case, csrf):
               <button name="scenario" value="{key}">{action}</button>
             </form>
             {details}
-          </article>""")
+          </article>"""
     message = (
         '<p class="error" role="alert">The run could not be verified. Check the portal terminal.</p>'
         if case.failed else ""
     )
+    events = []
+    for key, result in sorted(case.results.items(), key=lambda entry: entry[1]["decided_at"]):
+        if key not in SCENARIOS:
+            continue
+        label = "Approved discharge instructions read" if key == "assigned" else "Unrelated-patient read denied"
+        decided_at = datetime.fromisoformat(result["decided_at"]).astimezone(timezone.utc)
+        stamp = decided_at.strftime("%d %b %Y, %H:%M:%S UTC")
+        receipt_url = "#assigned-receipt" if key == "assigned" else "/?view=pilot#unrelated-receipt"
+        events.append(f"""
+          <li><strong>{label}</strong>
+          <time datetime="{decided_at.isoformat()}">{stamp}</time>
+          <a href="{receipt_url}">View hospital receipt</a></li>""")
+    timeline = "<ol>" + "".join(events) + "</ol>" if events else '<p class="empty">No hospital decisions recorded.</p>'
     return (ASSETS / "index.html").read_text(encoding="utf-8").replace(
         "{{case_reference}}", html.escape(case.reference)
-    ).replace("{{message}}", message).replace("{{scenarios}}", "".join(cards))
+    ).replace("{{message}}", message).replace("{{timeline}}", timeline).replace(
+        "{{pilot_open}}", "open" if show_pilot or "unrelated" in case.results else ""
+    ).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
 
 
 class PortalHandler(BaseHTTPRequestHandler):
@@ -164,8 +195,8 @@ class PortalHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(400, "Use the loopback address printed by the portal.")
-        if self.path == "/":
-            return self.reply(200, render(self.case, self.csrf), "text/html; charset=utf-8")
+        if self.path in ("/", "/?view=pilot"):
+            return self.reply(200, render(self.case, self.csrf, self.path != "/"), "text/html; charset=utf-8")
         if self.path == "/portal.css":
             return self.reply(200, (ASSETS / "portal.css").read_text(encoding="utf-8"), "text/css; charset=utf-8")
         return self.reply(404, "Page unavailable")
@@ -195,7 +226,7 @@ class PortalHandler(BaseHTTPRequestHandler):
                 except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
                     result["certa"]["error"] = True
                     print(f"Certa evidence check failed ({type(exc).__name__}).", file=sys.stderr, flush=True)
-            return self.reply(303, location="/")
+            return self.reply(303, location="/?view=pilot#case-detail" if scenario == "unrelated" else "/#case-detail")
         self.case.results.pop(scenario, None)
         try:
             self.case.run(scenario)
@@ -203,7 +234,7 @@ class PortalHandler(BaseHTTPRequestHandler):
         except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
             self.case.failed = True
             print(f"Portal workflow could not verify the result ({type(exc).__name__}).", file=sys.stderr, flush=True)
-        return self.reply(303, location="/")
+        return self.reply(303, location="/?view=pilot#case-detail" if scenario == "unrelated" else "/#case-detail")
 
 
 def serve(port, certa_mode=False):
