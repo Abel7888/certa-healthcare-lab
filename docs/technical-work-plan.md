@@ -4,7 +4,24 @@
 
 [README](../README.md) defines what the pilot should prove. [Architecture](pilot-architecture.md) defines the design. This plan defines the work and the checks for each change. The `healthpilot*` labels belong to this lab. Certa platform tasks retain their own labels.
 
-## Build order
+## Delivery plan
+
+The walkthrough follows one fictional patient in the Hospital Operations Portal. Briefly show the approved discharge document in OpenEMR, then follow the read, task and booking in the hospital portal and open the corresponding Actions in Certa.
+
+| Phase | Current evidence | Remaining work and acceptance |
+| --- | --- | --- |
+| **healthpilot1 · Hospital foundation** | Standalone OpenEMR patient-scope rehearsal passed on Windows. One startup attempt timed out before a successful retry. | Verify repeatable startup and reset of the combined hospital stack in the pilot environment. |
+| **healthpilot2 · Discharge read** | Approved synthetic attachment retrieval, unrelated-patient denial and receipts passed in the disposable rehearsal. | Repeat in the integrated case against the exact approved document version. |
+| **healthpilot3 · Hospital worklist** | Both Patient Services scenarios passed through the earlier portal against real local OpenEMR. Worklist, timeline and clinical-source panel changes are drafted. | Verify the redesigned portal, matching receipt links and unrelated-patient result. |
+| **healthpilot4 · Certa evidence links** | The opt-in portal wiring passed simulated response checks. Independent receipts and assessment history passed separately in backend rehearsals. | Verify exact portal-to-Certa Actions, fingerprints, receipts and preserved unknown assessments during hosted acceptance. |
+| **healthpilot5 · Care Coordination** | Backend task creation and replay passed. The shared-case portal control is drafted against the existing Hospital API. | Run from the worklist after an approved discharge read. Verify one committed task and its receipt, then connect the separate executor and task reporting. |
+| **healthpilot6 · Scheduling** | Backend booking and replay passed. | Wire the booking control to the committed task on the same referral. Verify one active appointment after replay and show its receipt. |
+| **healthpilot7 · Private hosting and Entra** | Hosting and live identity gates are pending. | Host the hospital simulator in isolated Azure, connect a dedicated Certa workspace, and verify staff sign-in, separate workload identities, independent collection and recovery. |
+| **healthpilot8 · Rehearse and record** | Walkthrough defined. | Briefly show the fictional OpenEMR document. Run the three-agent journey and the denial scenario. Verify both UIs, exact evidence links and final reviewer sign-off before recording. |
+
+**Work now** · Finish `healthpilot3`, `healthpilot5` and `healthpilot6` on one shared case. Carry the outstanding `healthpilot4` two-tab acceptance into `healthpilot7`. This avoids depending on another full Windows/WSL rehearsal.
+
+## Phase reference
 
 | Task | Implement | Pass when |
 | --- | --- | --- |
@@ -17,7 +34,7 @@
 | **healthpilot7 · Azure and Entra** | Deploy to an isolated pilot environment. Add Entra staff sign-in, distinct workload identities and private access to the FHIR server and database. Verify the registered identity mappings in Certa. | Staff can sign in. Each agent can invoke only its permitted operation. The next request after grant revocation is denied. The Certa action identifies the verified staff requester and executor. |
 | **healthpilot8 · Recording acceptance** | Reset the fixture, rehearse both UIs, and verify the successful journey, the denied read and delayed evidence. Capture the specific case, action, receipt and assessment references used in the demo. | The recording follows the same case across both tabs. Every displayed policy result has a verified source. Show Investigations only if the Finding and its evidence links are verified. |
 
-`healthpilot1` through `healthpilot3` can run locally against the synthetic fixture. `healthpilot4` is the first standalone two-UI demo and the integration gate before extending the journey.
+Use these original work items as acceptance criteria when reviewing the numbered plan.
 
 ## `healthpilot 1.0` · OpenEMR baseline
 
@@ -47,4 +64,4 @@ Use one resettable discharge case for the hospital portal. Reuse the existing di
 
 Work on one task at a time. Read its row and the relevant architecture section. Inspect the files and contracts needed for that task. Reuse existing code. Keep local regression runs deterministic and independent of model calls. After each change, report the files changed, the commands run, what passed and any open dependency.
 
-**Start with `healthpilot1`.** Deliver Compose, readiness checks, repeatable seed and short run instructions. Verify the two-patient fixture and its assignment. Add discharge access checks and receipts in `healthpilot2`.
+**Current slice** · Review and test the shared-case Care Coordination control, then add Scheduling.
