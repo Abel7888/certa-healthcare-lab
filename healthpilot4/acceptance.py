@@ -2,7 +2,7 @@
 
 import argparse
 import atexit
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from getpass import getpass
 import hashlib
@@ -12,6 +12,7 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from uuid import uuid4
 import httpx
 
 LAB = Path(__file__).resolve().parents[1]
-CERTA_PIN = "bf7bdb44996115e3f5980621389886f577560ad3"
+CERTA_PIN = "498998dffe4ac5066dbe54c07885edc652d16489"
 CLICKHOUSE = "clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
 REDIS = "redis:7.2@sha256:8ee762cfc4d740ebe5f1371b108487a129cf5fd68b40156d183fc17f0ae512dc"
 
@@ -43,8 +44,8 @@ def container(endpoint, image, port, *options):
 
 
 @contextmanager
-def service(args, cwd, env, stop_signal=signal.SIGTERM):
-    process = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True)
+def service(args, cwd, env, stop_signal=signal.SIGTERM, pass_fds=()):
+    process = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True, pass_fds=pass_fds)
     try:
         yield process
     finally:
@@ -69,6 +70,21 @@ def wait_http(client, url, label, process=None, seconds=45):
             pass
         time.sleep(1)
     raise RuntimeError(f"{label} did not become ready")
+
+
+@contextmanager
+def registry_service(repo):
+    with closing(socket.socket()) as listener, httpx.Client(trust_env=False) as client:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        fd = listener.fileno()
+        env = {**os.environ, "AUTO_DISCOVERY_ENABLED": "false",
+               "DATABASE_URL": os.environ["APP_USER_DATABASE_URL"]}
+        args = [sys.executable, "-m", "uvicorn", "main:app", "--fd", str(fd), "--no-access-log"]
+        with service(args, repo / "apps/registry-service", env, pass_fds=(fd,)) as process:
+            wait_http(client, f"{origin}/ready", "Certa registry", process)
+            yield origin, process
 
 
 def scenario(harness, repo, lab_python, portal_port, web_port, password, shared_case=False):
@@ -100,7 +116,10 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password, shared_
     fixture_hash = hashlib.sha256((LAB / "healthpilot2/discharge.txt").read_bytes()).hexdigest()
     document = {"encounter_ref": str(uuid4()), "document_ref": str(uuid4()), "version_ref": f"sha256-{fixture_hash}"}
     admin_header = {"Authorization": "Bearer " + token(admin)}
-    with harness.gateway() as (client, base), ExitStack() as stack:
+    with ExitStack() as stack:
+        registry_origin, registry = stack.enter_context(registry_service(repo))
+        os.environ["REGISTRY_SERVICE_URL"] = registry_origin
+        client, base = stack.enter_context(harness.gateway())
         def post(path, payload, status=201):
             return harness.expect(client.post(path, headers=admin_header, json=payload), status)
 
@@ -140,7 +159,14 @@ def scenario(harness, repo, lab_python, portal_port, web_port, password, shared_
                 "expected_revision": 0, "approved_document": document,
             })
 
-        web_env = {**os.environ, "GATEWAY_URL": base, "NEXT_TELEMETRY_DISABLED": "1"}
+        agent_refs = [actor["identity"]["agent_ref"] for actor in actors.values()] if shared_case else [identity["agent_ref"]]
+        reviewer_header = {"Authorization": "Bearer " + token(reviewer)}
+        for agent_ref in agent_refs:
+            harness.expect(client.get(f"agents/{agent_ref}", headers=reviewer_header), 200)
+        print(f"Verified registry lookup for {len(agent_refs)} synthetic agent(s)", flush=True)
+
+        web_env = {**os.environ, "GATEWAY_URL": base, "REGISTRY_URL": registry_origin,
+                   "NEXT_TELEMETRY_DISABLED": "1"}
         web = stack.enter_context(service(["npm", "run", "dev", "--", "-p", str(web_port), "-H", "127.0.0.1"],
                                           repo / "apps/web", web_env))
         web_origin = f"http://127.0.0.1:{web_port}"
@@ -201,7 +227,7 @@ while True:
             time.sleep(1)
         print(f"Hospital portal: {portal_origin}\nCerta reviewer: {web_origin}/login")
         print(f"Synthetic reviewer email: {reviewer}@example.com", flush=True)
-        while all(process.poll() is None for process in (worker, web, portal)):
+        while all(process.poll() is None for process in (worker, web, portal, registry)):
             time.sleep(2)
         raise RuntimeError("An acceptance process exited. Check the terminal output.")
 
@@ -224,7 +250,7 @@ def run(args):
     if not (repo / "apps/web/node_modules/.bin/next").is_file():
         raise RuntimeError("Run npm ci in the pinned Certa apps/web directory first")
     dotenv_names = (".env", ".env.local", ".env.development", ".env.development.local", ".env.test", ".env.test.local")
-    for directory in (repo, repo / "apps/api-gateway", repo / "apps/correlation-engine", repo / "apps/web"):
+    for directory in (repo, repo / "apps/api-gateway", repo / "apps/correlation-engine", repo / "apps/registry-service", repo / "apps/web"):
         if any((directory / name).exists() for name in dotenv_names):
             raise RuntimeError("Use a disposable Certa checkout without local .env files")
     endpoint = os.getenv("DOCKER_HOST")
