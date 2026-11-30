@@ -135,6 +135,9 @@ def render(case, csrf, show_pilot=False):
         events.append((decided_at, label, receipt_url))
     if case.task:
         events.append((datetime.fromisoformat(case.task["decided_at"]), "Follow-up task created", "#task-receipt"))
+    for number, earlier in enumerate(case.booking_history, 1):
+        label = "Follow-up booked" if earlier["status"] == 201 else "Existing booking confirmed"
+        events.append((datetime.fromisoformat(earlier["decided_at"]), label, f"#booking-attempt-{number}"))
     if case.booking:
         label = "Follow-up booked" if case.booking["status"] == 201 else "Existing booking confirmed"
         events.append((datetime.fromisoformat(case.booking["decided_at"]), label, "#booking-receipt"))
@@ -285,7 +288,7 @@ def render_scheduling(case, csrf):
                              for label, field in (("Appointment", "appointment_id"), ("Attempt ID", "operation"),
                                                   ("Hospital receipt", "receipt")))
             content += f"""
-          <details class="attempt"><summary>Earlier attempt {number}: {outcome} · HTTP {earlier['status']}</summary>
+          <details class="attempt" id="booking-attempt-{number}"><summary>Earlier attempt {number}: {outcome} · HTTP {earlier['status']}</summary>
             <dl>{fields}</dl>{render_evidence(earlier, f"booking-{number}", None)}</details>"""
     return f"""
       <section class="workflow" aria-labelledby="scheduling-title">
