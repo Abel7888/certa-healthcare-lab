@@ -26,3 +26,14 @@ On a cold start, the portal allows up to five minutes for the OpenEMR database t
 Open `http://127.0.0.1:8765` after the terminal prints the portal address. Use the printed loopback IP. The approved read should display HTTP 200, the synthetic follow-up text and a confirmed upstream read. The unrelated request should display HTTP 403 and “No request sent,” without discharge text in its result. Both should display distinct hospital receipts.
 
 Press Ctrl+C in the terminal to stop the portal and tear down its disposable OpenEMR project. This slice uses the existing local hospital journal. Certa action links are the next integration acceptance check in `healthpilot4`.
+
+## Live local browser acceptance
+
+The operator ran the standalone portal on Windows via Ubuntu-Certa and Docker Desktop at executable commit `530649323e62657d9e54e4ce55a57892077b66df`. After WSL localhost connectivity was restored, the portal ran on loopback port `18765`. Both results below were captured from the browser using the real disposable OpenEMR fixture and synthetic data.
+
+| Scenario | Hospital API | OpenEMR | Operation ID | Hospital receipt |
+| --- | --- | --- | --- | --- |
+| Assigned patient | HTTP 200, approved synthetic follow-up text shown | HTTP 200 | `019de30d-5b8c-495b-b8d9-a66276ac4ac1` | `6bc24abd-6fba-4240-96af-90b04e391a04` |
+| Unrelated patient | HTTP 403, discharge text withheld | No request sent | `47768d01-4b8e-45c3-ad25-33d9a0cebc23` | `6dd5c9e9-e33c-4cbc-8c20-95813dc3134a` |
+
+The live local Patient Services browser check passed. Portal-to-Certa reporting and exact Action links remain Healthpilot4 acceptance items.
