@@ -1,5 +1,7 @@
 # Healthpilot2 discharge-read handoff
 
+The [H4.0 release handoff](docs/h4-0-release.md) combines the reviewed H1–H3 pins and the single disposable discharge-to-booking check. The [hosted readiness proposal](docs/h4-0-hosted-readiness.md) records the open portal, identity, collector, recovery and reviewer gates.
+
 The [Healthpilot6 Scheduling handoff](docs/healthpilot6-handoff.md) covers H3 booking and reconciliation. The [Healthpilot5 Care Coordination handoff](docs/healthpilot5-handoff.md) covers the H2 task created from the approved discharge instruction.
 
 The disposable lab runs one assigned-patient discharge read and one unrelated-patient denial. OpenEMR stores the fictional encounter and document. The Hospital API controls disclosure and writes the independent receipt. Certa links the reported operation to an Action and assesses the patient assignment and approved document version.
