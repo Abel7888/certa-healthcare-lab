@@ -42,6 +42,7 @@ class DischargeCase:
         self.task = None
         self.scheduling = None
         self.booking = None
+        self.write_evidence = {}
 
     def run(self, scenario):
         from healthcare.hospital import collect_hospital_decisions
@@ -107,26 +108,7 @@ def render(case, csrf, show_pilot=False):
                 <dt>Operation ID</dt><dd><code>{html.escape(result['operation'])}</code></dd>
                 <dt>Hospital receipt</dt><dd><code>{html.escape(result['receipt'])}</code></dd>
               </dl>"""
-            if "certa" in result:
-                evidence = result["certa"]
-                if "url" in evidence:
-                    url = html.escape(evidence["url"], quote=True)
-                    action_id = html.escape(evidence["action"])
-                    fingerprint = html.escape(evidence["fingerprint"])
-                    details += f"""
-                      <p><a href="{url}" target="_blank" rel="noopener">Open verified Certa Action context</a></p>
-                      <dl><dt>Action ID</dt><dd><code>{action_id}</code></dd>
-                      <dt>Fingerprint</dt><dd><code>{fingerprint}</code></dd></dl>"""
-                else:
-                    status = "Pending Certa evidence" if "observation_id" in evidence else "Certa report ready to send"
-                    if evidence.get("error"):
-                        status = "Certa check failed. Check the terminal and retry."
-                    details += f"""
-                      <form action="/evidence" method="post">
-                        <p role="status">{status}</p>
-                        <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
-                        <button name="scenario" value="{key}">Check Certa evidence</button>
-                      </form>"""
+            details += render_evidence(result, key, csrf)
         cards[key] = f"""
           <article>
             <h3>{label}</h3>
@@ -156,11 +138,43 @@ def render(case, csrf, show_pilot=False):
         label = "Follow-up booked" if case.booking["status"] == 201 else "Existing booking confirmed"
         events.append((datetime.fromisoformat(case.booking["decided_at"]), label, "#booking-receipt"))
     timeline = render_timeline(events)
+    case_status = "Follow-up needed"
+    if case.booking:
+        case_status = "Appointment booked"
+    elif case.task:
+        case_status = "Ready to schedule"
+    elif case.coordination and case.results.get("assigned", {}).get("status") == 200:
+        case_status = "Follow-up task needed"
     return (ASSETS / "index.html").read_text(encoding="utf-8").replace(
         "{{case_reference}}", html.escape(case.reference)
-    ).replace("{{message}}", message).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
+    ).replace("{{case_status}}", case_status).replace("{{message}}", message).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
         "{{pilot_open}}", "open" if show_pilot or "unrelated" in case.results else ""
     ).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
+
+
+def render_evidence(result, key, csrf):
+    details = ""
+    if "certa" in result:
+        evidence = result["certa"]
+        if "url" in evidence:
+            url = html.escape(evidence["url"], quote=True)
+            action_id = html.escape(evidence["action"])
+            fingerprint = html.escape(evidence["fingerprint"])
+            details += f"""
+              <p><a href="{url}" target="_blank" rel="noopener">Open verified Certa Action context</a></p>
+              <dl><dt>Action ID</dt><dd><code>{action_id}</code></dd>
+              <dt>Fingerprint</dt><dd><code>{fingerprint}</code></dd></dl>"""
+        else:
+            status = "Pending Certa evidence" if "observation_id" in evidence else "Certa report ready to send"
+            if evidence.get("error"):
+                status = "Certa check failed. Check the terminal and retry."
+            details += f"""
+              <form action="/evidence" method="post">
+                <p role="status">{status}</p>
+                <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
+                <button name="scenario" value="{key}">Check Certa evidence</button>
+              </form>"""
+    return details
 
 
 def render_timeline(events):
@@ -180,7 +194,7 @@ def render_coordination(case, csrf):
         return ""
     referral = html.escape(case.coordination.referral)
     if case.task:
-        task = {name: html.escape(value) for name, value in case.task.items()}
+        task = {name: html.escape(case.task[name]) for name in ("task_ref", "operation", "receipt")}
         content = f"""
           <div class="result allowed"><strong>Follow-up task committed</strong><span>HTTP 201</span></div>
           <dl id="task-receipt">
@@ -188,6 +202,7 @@ def render_coordination(case, csrf):
             <dt>Operation ID</dt><dd><code>{task['operation']}</code></dd>
             <dt>Hospital receipt</dt><dd><code>{task['receipt']}</code></dd>
           </dl>"""
+        content += render_evidence(case.task, "task", csrf)
     elif case.results.get("assigned", {}).get("status") == 200:
         content = f"""
           <form action="/task" method="post">
@@ -228,6 +243,7 @@ def render_scheduling(case, csrf):
             <dt>Attempt ID</dt><dd><code>{operation}</code></dd>
             <dt>Hospital receipt</dt><dd><code>{receipt}</code></dd>
           </dl>"""
+        content += render_evidence(booking, "booking", csrf)
     return f"""
       <section class="workflow" aria-labelledby="scheduling-title">
         <h2 id="scheduling-title">Scheduling</h2>
@@ -278,7 +294,8 @@ class PortalHandler(BaseHTTPRequestHandler):
             values = parse_qs(self.rfile.read(length).decode("utf-8"), strict_parsing=True, max_num_fields=2)
             [scenario] = values["scenario"]
             [csrf] = values["csrf"]
-            if scenario not in SCENARIOS or not hmac.compare_digest(csrf.encode(), self.csrf.encode()):
+            allowed = (*SCENARIOS, "task", "booking") if self.path == "/evidence" else SCENARIOS
+            if scenario not in allowed or not hmac.compare_digest(csrf.encode(), self.csrf.encode()):
                 return self.reply(403, "Scenario request rejected")
         except (KeyError, ValueError):
             return self.reply(400, "Invalid scenario request")
@@ -288,9 +305,12 @@ class PortalHandler(BaseHTTPRequestHandler):
             if scenario != "assigned" or not self.case.task:
                 return self.reply(403, "A committed follow-up task is required")
             try:
-                self.case.booking = self.case.scheduling.book(self.case.task)
+                result = self.case.scheduling.book(self.case.task)
+                if "booking" in self.case.write_evidence:
+                    result["certa"] = {"observation": result["observation"]}
+                self.case.booking = result
                 self.case.failed = False
-            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
                 self.case.failed = True
                 print(f"Booking could not be verified ({type(exc).__name__}).", file=sys.stderr, flush=True)
             return self.reply(303, location="/#scheduling-title")
@@ -300,24 +320,37 @@ class PortalHandler(BaseHTTPRequestHandler):
             if scenario != "assigned" or self.case.results.get("assigned", {}).get("status") != 200:
                 return self.reply(403, "An approved discharge read is required")
             try:
-                self.case.task = self.case.coordination.create()
+                result = self.case.coordination.create()
+                if "task" in self.case.write_evidence:
+                    previous = self.case.task or {}
+                    result["certa"] = previous.get("certa", {"observation": result["observation"]})
+                self.case.task = result
                 self.case.failed = False
-            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
                 self.case.failed = True
                 print(f"Follow-up task could not be verified ({type(exc).__name__}).", file=sys.stderr, flush=True)
             return self.reply(303, location="/#coordination-title")
         if self.path == "/evidence":
-            result = self.case.results.get(scenario, {})
-            if not self.case.certa or "certa" not in result:
+            if scenario in ("task", "booking"):
+                result = getattr(self.case, scenario)
+                reporter = self.case.write_evidence.get(scenario)
+                journal = self.case.coordination.reader if reporter else None
+                stage = scenario
+                location = "/#coordination-title" if scenario == "task" else "/#scheduling-title"
+            else:
+                result = self.case.results.get(scenario)
+                reporter, journal, stage = self.case.certa, self.case.journal, "hospital"
+                location = "/?view=pilot#case-detail" if scenario == "unrelated" else "/#case-detail"
+            if not reporter or not result or "certa" not in result:
                 return self.reply(404, "Certa evidence unavailable")
             if "url" not in result["certa"]:
                 try:
-                    self.case.certa.advance(result, self.case.journal)
+                    reporter.advance(result, journal, stage)
                     result["certa"].pop("error", None)
                 except (httpx.HTTPError, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
                     result["certa"]["error"] = True
                     print(f"Certa evidence check failed ({type(exc).__name__}).", file=sys.stderr, flush=True)
-            return self.reply(303, location="/?view=pilot#case-detail" if scenario == "unrelated" else "/#case-detail")
+            return self.reply(303, location=location)
         self.case.results.pop(scenario, None)
         try:
             self.case.run(scenario)
@@ -344,6 +377,8 @@ def serve(port, certa_mode=False, coordination_mode=False, scheduling_mode=False
     }
     token = secrets.token_urlsafe(32)
     certa = None
+    sources = {}
+    referral = None
     if certa_mode:
         from healthpilot4.reporting import CertaEvidence
 
@@ -360,6 +395,23 @@ def serve(port, certa_mode=False, coordination_mode=False, scheduling_mode=False
             executing_tenant_ref=str(UUID(env["HC_EXECUTING_TENANT_REF"])),
             executing_principal_ref=str(UUID(env["HC_EXECUTING_PRINCIPAL_REF"])),
         )
+        if coordination_mode or scheduling_mode:
+            names = ("task", "booking") if scheduling_mode else ("task",)
+            configured_sources = json.loads(env["HC_WRITE_SOURCES"])
+            sources = {name: configured_sources[name] for name in names}
+            referral = str(UUID(env["HC_REFERRAL_REF"]))
+            actors = [identity, *(source["identity"] for source in sources.values())]
+            if any(actor["requester_ref"] != identity["requester_ref"]
+                   or actor["hospital_ref"] != identity["hospital_ref"]
+                   or actor["executing_tenant_ref"] != identity["executing_tenant_ref"] for actor in actors):
+                raise ValueError("The executors must share the synthetic requester, hospital and tenant")
+            if any(len({actor[field] for actor in actors}) != len(actors)
+                   for field in ("agent_ref", "executing_principal_ref")):
+                raise ValueError("Use distinct agent and executor identity for every stage")
+            keys = [certa.runtime_key, certa.hospital_key,
+                    *(source[field] for source in sources.values() for field in ("runtime_key", "hospital_key"))]
+            if len(set(keys)) != len(keys):
+                raise ValueError("Use distinct source keys for every stage")
     print("Starting the disposable OpenEMR discharge fixture...", flush=True)
     with TemporaryDirectory(prefix="certa-healthpilot3-") as directory, PortalDischargeFixture() as fixture:
         fixture.seed_discharge()
@@ -377,12 +429,17 @@ def serve(port, certa_mode=False, coordination_mode=False, scheduling_mode=False
                 from healthpilot3.coordination import coordination_server
 
                 case.coordination = stack.enter_context(coordination_server(
-                    Path(directory), fixture, identity, patients["assigned"], document,
+                    Path(directory), fixture, identity, patients["assigned"], document, referral,
+                    sources.get("task", {}).get("identity"),
                 ))
             if scheduling_mode:
                 from healthpilot3.scheduling import scheduling_server
 
-                case.scheduling = stack.enter_context(scheduling_server(case.coordination, identity))
+                case.scheduling = stack.enter_context(scheduling_server(
+                    case.coordination, identity, sources.get("booking", {}).get("identity"),
+                ))
+            if sources:
+                case.write_evidence = {name: CertaEvidence(os.environ, source) for name, source in sources.items()}
             handler = partial(PortalHandler, case=case, csrf=secrets.token_urlsafe(32))
             with HTTPServer(("127.0.0.1", port), handler) as server:
                 print(f"Hospital Operations Portal: http://127.0.0.1:{server.server_port}", flush=True)
