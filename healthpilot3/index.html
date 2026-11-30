@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discharge worklist | Hospital Operations</title>
+  <link rel="stylesheet" href="/portal.css">
+</head>
+<body>
+  <a class="skip-link" href="#case-detail">Skip to case</a>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a href="/">Hospital Operations</a>
+      <span>Synthetic pilot</span>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="worklist" aria-labelledby="worklist-title">
+      <h2 id="worklist-title">Discharge worklist</h2>
+      <ul>
+        <li><a class="case-link" href="#case-detail">
+          <strong>Fictional patient A</strong>
+          <span>Follow-up needed</span>
+          <code>{{case_reference}}</code>
+        </a></li>
+      </ul>
+    </aside>
+    <div id="case-detail" class="case-detail" tabindex="-1">
+      <section class="case" aria-labelledby="case-title">
+        <div>
+          <h1 id="case-title">Discharge follow-up</h1>
+          <p>Fictional patient A</p>
+        </div>
+        <dl>
+          <dt>Case reference</dt><dd><code>{{case_reference}}</code></dd>
+          <dt>Staff assignment</dt><dd>Assigned care team</dd>
+        </dl>
+      </section>
+      {{message}}
+      <section class="workflow" aria-labelledby="workflow-title">
+        <h2 id="workflow-title">Patient Services</h2>
+        {{assigned}}
+      </section>
+      {{coordination}}
+      <section class="timeline" aria-labelledby="timeline-title">
+        <h2 id="timeline-title">Case timeline</h2>
+        {{timeline}}
+      </section>
+      <details class="pilot-scenarios" {{pilot_open}}>
+        <summary>Pilot scenarios</summary>
+        {{unrelated}}
+      </details>
+    </div>
+  </main>
+</body>
+</html>
