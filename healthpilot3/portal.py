@@ -169,7 +169,8 @@ class PortalHandler(BaseHTTPRequestHandler):
 def serve(port):
     load_pinned_h1()
     from healthpilot2.hospital import hospital_server
-    from healthpilot2.openemr_discharge import DischargeFixture, document_version
+    from healthpilot2.openemr_discharge import document_version
+    from healthpilot3.fixture import PortalDischargeFixture
 
     content = FIXTURE.read_bytes()
     document = {"encounter_ref": str(uuid4()), "document_ref": str(uuid4()),
@@ -181,7 +182,7 @@ def serve(port):
     }
     token = secrets.token_urlsafe(32)
     print("Starting the disposable OpenEMR discharge fixture...", flush=True)
-    with TemporaryDirectory(prefix="certa-healthpilot3-") as directory, DischargeFixture() as fixture:
+    with TemporaryDirectory(prefix="certa-healthpilot3-") as directory, PortalDischargeFixture() as fixture:
         fixture.seed_discharge()
         journal = Path(directory) / "decisions.sqlite"
         with hospital_server(journal, openemr=fixture, assigned=patients["assigned"],
