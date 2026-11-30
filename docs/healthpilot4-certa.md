@@ -2,7 +2,42 @@
 
 This slice adds Certa verification to both Patient Services scenarios in the local hospital portal. Use the [Healthpilot3 run guide](healthpilot3-portal.md) to prepare the pinned OpenEMR checkout and Python environment. The standalone command still runs locally with reporting disabled.
 
-## Disposable Certa prerequisites
+## Run both local UIs
+
+The acceptance launcher starts fresh disposable Redis, ClickHouse, Certa Gateway, its correlation worker, the local Certa web app, and the hospital portal against OpenEMR. Certa's existing verifier seeds an isolated embedded PostgreSQL database. Run as a regular Linux or WSL user with Docker Desktop running, Git access to the private Certa repository, Python 3.11, and Node.js/npm suitable for Certa's web checkout.
+
+From the healthcare lab branch, assuming the existing portal virtual environment and pinned OpenEMR checkout from [healthpilot3](healthpilot3-portal.md), run:
+
+```bash
+(
+  set -e
+  export GIT_TERMINAL_PROMPT=0
+  export H1_LAB_ROOT="$HOME/certa-enterprise-healthpilot3"
+  certa_root="$HOME/certa-hp4-acceptance"
+  python311="$HOME/.local/bin/python3.11"
+
+  docker info --format '{{.ServerVersion}}'
+  git init -q "$certa_root"
+  git -C "$certa_root" fetch --depth 1 https://github.com/Abel7888/certa.git \
+    bf7bdb44996115e3f5980621389886f577560ad3
+  git -C "$certa_root" checkout --detach FETCH_HEAD
+
+  git fetch origin main
+  requirements=$(mktemp)
+  trap 'rm -f -- "$requirements"' EXIT
+  git show FETCH_HEAD:release/certa-disposable.txt > "$requirements"
+  "$python311" -m venv "$certa_root/.venv"
+  "$certa_root/.venv/bin/python" -m pip install -r "$requirements"
+  (cd "$certa_root/apps/web" && npm ci)
+
+  APP_ENV=test H1_DISPOSABLE_STACK=1 "$certa_root/.venv/bin/python" -u \
+    -m healthpilot4.acceptance --certa "$certa_root" --lab-python .venv/bin/python
+)
+```
+
+The launcher prompts for a new disposable reviewer password without echoing it. After readiness it prints the synthetic reviewer email and both URLs. Sign in using the password you chose and complete the checks below in the hospital portal and Certa tabs. Press Ctrl+C in the terminal when finished. Ports default to `18765` for the portal and `18766` for Certa. Stop any earlier portal run before starting this one.
+
+## Use an existing disposable Certa stack
 
 Use a disposable Certa Gateway with the healthcare schema and correlation worker running, and its local web app. On that stack, use an assigned synthetic patient, agent registration, two agent-bound reporting sources and a published healthcare patient-scope v2 policy. The policy must bind the requester, assigned patient, hospital source and approved document. Follow Certa's existing healthcare H1 verifier for the source bindings, identity mapping and policy fixture. Have a reviewer in the same disposable workspace sign in to the Certa web app.
 
