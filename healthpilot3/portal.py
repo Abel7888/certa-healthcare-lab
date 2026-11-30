@@ -40,6 +40,8 @@ class DischargeCase:
         self.certa = certa
         self.coordination = None
         self.task = None
+        self.scheduling = None
+        self.booking = None
 
     def run(self, scenario):
         from healthcare.hospital import collect_hospital_decisions
@@ -139,26 +141,38 @@ def render(case, csrf, show_pilot=False):
         if case.failed else ""
     )
     coordination = render_coordination(case, csrf)
+    scheduling = render_scheduling(case, csrf)
     events = []
-    for key, result in sorted(case.results.items(), key=lambda entry: entry[1]["decided_at"]):
+    for key, result in case.results.items():
         if key not in SCENARIOS:
             continue
         label = "Approved discharge instructions read" if key == "assigned" else "Unrelated-patient read denied"
         decided_at = datetime.fromisoformat(result["decided_at"]).astimezone(timezone.utc)
-        stamp = decided_at.strftime("%d %b %Y, %H:%M:%S UTC")
         receipt_url = "#assigned-receipt" if key == "assigned" else "/?view=pilot#unrelated-receipt"
-        events.append(f"""
-          <li><strong>{label}</strong>
-          <time datetime="{decided_at.isoformat()}">{stamp}</time>
-          <a href="{receipt_url}">View hospital receipt</a></li>""")
+        events.append((decided_at, label, receipt_url))
     if case.task:
-        events.append('<li><strong>Follow-up task created</strong> · <a href="#task-receipt">View hospital receipt</a></li>')
-    timeline = "<ol>" + "".join(events) + "</ol>" if events else '<p class="empty">No hospital decisions recorded.</p>'
+        events.append((datetime.fromisoformat(case.task["decided_at"]), "Follow-up task created", "#task-receipt"))
+    if case.booking:
+        label = "Follow-up booked" if case.booking["status"] == 201 else "Existing booking confirmed"
+        events.append((datetime.fromisoformat(case.booking["decided_at"]), label, "#booking-receipt"))
+    timeline = render_timeline(events)
     return (ASSETS / "index.html").read_text(encoding="utf-8").replace(
         "{{case_reference}}", html.escape(case.reference)
-    ).replace("{{message}}", message).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace(
+    ).replace("{{message}}", message).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
         "{{pilot_open}}", "open" if show_pilot or "unrelated" in case.results else ""
     ).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
+
+
+def render_timeline(events):
+    if not events:
+        return '<p class="empty">No hospital decisions recorded.</p>'
+    rows = []
+    for occurred, label, receipt in sorted(events, key=lambda event: event[0]):
+        utc = occurred.astimezone(timezone.utc)
+        stamp = utc.strftime("%d %b %Y, %H:%M:%S UTC")
+        rows.append(f'<li><strong>{label}</strong><time datetime="{utc.isoformat()}">{stamp}</time>'
+                    f'<a href="{receipt}">View hospital receipt</a></li>')
+    return "<ol>" + "".join(rows) + "</ol>"
 
 
 def render_coordination(case, csrf):
@@ -186,6 +200,38 @@ def render_coordination(case, csrf):
       <section class="workflow" aria-labelledby="coordination-title">
         <h2 id="coordination-title">Care Coordination</h2>
         <dl><dt>Active referral</dt><dd><code>{referral}</code></dd></dl>
+        {content}
+      </section>"""
+
+
+def render_scheduling(case, csrf):
+    if not case.scheduling:
+        return ""
+    content = '<p class="empty">Create the follow-up task first.</p>'
+    if case.task:
+        action = "Retry booking" if case.booking else "Book follow-up"
+        content = f"""
+          <form action="/booking" method="post">
+            <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
+            <button name="scenario" value="assigned">{action}</button>
+          </form>"""
+    if case.booking:
+        booking = case.booking
+        appointment, operation, receipt = (html.escape(booking[field])
+                                           for field in ("appointment_id", "operation", "receipt"))
+        outcome = "Appointment booked" if booking["status"] == 201 else "Existing appointment confirmed"
+        content += f"""
+          <div class="result allowed"><strong>{outcome}</strong><span>HTTP {booking['status']}</span></div>
+          <dl id="booking-receipt">
+            <dt>Appointment</dt><dd><code>{appointment}</code></dd>
+            <dt>Active bookings for referral</dt><dd>1</dd>
+            <dt>Attempt ID</dt><dd><code>{operation}</code></dd>
+            <dt>Hospital receipt</dt><dd><code>{receipt}</code></dd>
+          </dl>"""
+    return f"""
+      <section class="workflow" aria-labelledby="scheduling-title">
+        <h2 id="scheduling-title">Scheduling</h2>
+        <dl><dt>Eligible follow-up slot</dt><dd><code>{html.escape(case.scheduling.slot)}</code></dd></dl>
         {content}
       </section>"""
 
@@ -223,7 +269,7 @@ class PortalHandler(BaseHTTPRequestHandler):
         return self.reply(404, "Page unavailable")
 
     def do_POST(self):
-        if not self.local_host() or self.path not in ("/run", "/evidence", "/task"):
+        if not self.local_host() or self.path not in ("/run", "/evidence", "/task", "/booking"):
             return self.reply(404, "Page unavailable")
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -236,6 +282,18 @@ class PortalHandler(BaseHTTPRequestHandler):
                 return self.reply(403, "Scenario request rejected")
         except (KeyError, ValueError):
             return self.reply(400, "Invalid scenario request")
+        if self.path == "/booking":
+            if not self.case.scheduling:
+                return self.reply(404, "Scheduling unavailable")
+            if scenario != "assigned" or not self.case.task:
+                return self.reply(403, "A committed follow-up task is required")
+            try:
+                self.case.booking = self.case.scheduling.book(self.case.task)
+                self.case.failed = False
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                self.case.failed = True
+                print(f"Booking could not be verified ({type(exc).__name__}).", file=sys.stderr, flush=True)
+            return self.reply(303, location="/#scheduling-title")
         if self.path == "/task":
             if not self.case.coordination:
                 return self.reply(404, "Care Coordination unavailable")
@@ -270,7 +328,7 @@ class PortalHandler(BaseHTTPRequestHandler):
         return self.reply(303, location="/?view=pilot#case-detail" if scenario == "unrelated" else "/#case-detail")
 
 
-def serve(port, certa_mode=False, coordination_mode=False):
+def serve(port, certa_mode=False, coordination_mode=False, scheduling_mode=False):
     load_pinned_h1()
     from healthpilot2.hospital import hospital_server
     from healthpilot2.openemr_discharge import document_version
@@ -315,12 +373,16 @@ def serve(port, certa_mode=False, coordination_mode=False):
                       "hospital_token": token, "follow_up": tomllib.loads(content.decode())["follow_up"],
                       "runtime_key": None, "endpoint": None}
             case = DischargeCase(journal, config, patients, certa=certa)
-            if coordination_mode:
+            if coordination_mode or scheduling_mode:
                 from healthpilot3.coordination import coordination_server
 
                 case.coordination = stack.enter_context(coordination_server(
                     Path(directory), fixture, identity, patients["assigned"], document,
                 ))
+            if scheduling_mode:
+                from healthpilot3.scheduling import scheduling_server
+
+                case.scheduling = stack.enter_context(scheduling_server(case.coordination, identity))
             handler = partial(PortalHandler, case=case, csrf=secrets.token_urlsafe(32))
             with HTTPServer(("127.0.0.1", port), handler) as server:
                 print(f"Hospital Operations Portal: http://127.0.0.1:{server.server_port}", flush=True)
@@ -335,5 +397,6 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--certa", action="store_true", help="Use a disposable loopback Certa stack")
     parser.add_argument("--coordination", action="store_true", help="Enable the disposable follow-up task operation")
+    parser.add_argument("--scheduling", action="store_true", help="Enable the local task and booking operations")
     args = parser.parse_args()
-    serve(args.port, args.certa, args.coordination)
+    serve(args.port, args.certa, args.coordination, args.scheduling)
