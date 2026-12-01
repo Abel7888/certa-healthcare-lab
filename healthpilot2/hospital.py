@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from healthpilot2.openemr_discharge import document_version
+from healthpilot2.discharge_reader import document_version
 
 
 READ_PATH = "/v1/discharge-information/read"
