@@ -48,6 +48,18 @@ The portal enables the two discharge actions when `HP7_HOSPITAL_ORIGIN` is confi
 
 Local integration has verified the session and origin checks, exact receipt linkage and journal restart with simulated OpenEMR. The real disposable fixture pass predates this hosted wiring. The hosted image builds, OpenEMR seed, credentials, private network and browser acceptance are pending.
 
+### Run the combined rehearsal before Railway rollout
+
+Use a Docker-enabled host, the unchanged enterprise fixture checkout at `83fdbf78ff00926bdb52c9c852db5cc369b4d689`, and a Python environment with both the pinned fixture dependencies and `healthpilot7/requirements.txt` installed. Run from the healthcare lab PR checkout.
+
+```sh
+docker build -f healthpilot7/Dockerfile -t certa-hp7-portal:rehearsal .
+docker build -f healthpilot7/Hospital.Dockerfile -t certa-hp7-hospital:rehearsal .
+H1_LAB_ROOT=/absolute/path/to/pinned/enterprise-checkout python -m healthpilot7.rehearse_discharge
+```
+
+The two build commands verify image packaging. The rehearsal runs the portal application through Starlette's test client with simulated sign-in, exercises the actual Hospital API over loopback, and reads from the real seeded OpenEMR fixture. It checks that signed-out requests cannot dispatch a read, that unrelated-patient requests are denied before OpenEMR, and that both portal receipts match the journal after restart. It prints two JSON results. This does not exercise the built containers on Railway private DNS or test live Entra.
+
 ## Evidence and teardown
 
 - Before cleanup, preserve the recording, sanitized receipt and assessment history, policy and source revisions, release pins, and deployment and restore instructions outside Railway. Exclude clinical text, credentials and raw tokens. Read back the saved evidence before approving deletion.
