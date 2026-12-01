@@ -36,6 +36,18 @@ The hosted entry point is independent of the disposable portal. It serves a staf
 - The sign-in smoke check passed against a simulated provider with signed test tokens. It covered a valid session, wrong role, bad signature, wrong tenant, issuer and audience, expiry, callback state, replay and cross-origin logout. Container build and live Entra acceptance are pending.
 - The next implementation slice is a private hosted Hospital API and OpenEMR with seeded fixtures and retained receipts. Reuse the verified discharge contract and require the validated staff requester through dispatch. Keep the existing patient-scope check and separate evidence collection.
 
+## Private discharge read deployment
+
+The portal enables the two discharge actions when `HP7_HOSPITAL_ORIGIN` is configured and the verified Entra session belongs to the single test staff object ID. The Hospital API checks the approved patient and document before OpenEMR, commits its journal record, and returns the committed receipt ID to the portal. This slice covers the synthetic discharge read only. Its internal service bearer is scoped to the pilot read and is not Entra workload verification or Certa evidence ingestion.
+
+1. Start a private synthetic OpenEMR and MariaDB pair and seed the reviewed discharge fixture. Record the native OpenEMR patient, encounter and document UUIDs, plus the lab's opaque patient and document references and approved attachment hash. Keep OpenEMR and MariaDB private.
+2. Deploy `healthpilot7/Hospital.Dockerfile` with no public domain. Mount a persistent, writable volume for `HP7_HOSPITAL_JOURNAL`. Use a single replica and dedicated read-only OpenEMR credentials. For this rehearsal the configured bearer must remain valid through both tests. Refresh it out of band when it expires. Verify the journal survives restart.
+3. Configure the shared values on the portal and Hospital API: `HP7_STAFF_OID`, `HP7_ASSIGNED_PATIENT_REF`, `HP7_UNRELATED_PATIENT_REF`, `HP7_APPROVED_DOCUMENT` (JSON with `encounter_ref`, `document_ref`, `version_ref`) and the secret `HP7_HOSPITAL_TOKEN`.
+4. Set `HP7_OPENEMR_ORIGIN`, `HP7_OPENEMR_TOKEN`, `HP7_OPENEMR_PATIENT`, `HP7_OPENEMR_ENCOUNTER` and `HP7_OPENEMR_DOCUMENT` on the Hospital API only. Set `HP7_HOSPITAL_ORIGIN` on the portal only, after the private API and OpenEMR are ready. The origins use Railway private DNS and explicit ports.
+5. Sign in as the assigned tester, submit both scenarios, and compare operation and receipt IDs against the persisted Hospital API journal. Confirm the unrelated-patient operation has `not_requested` upstream evidence and returns no document. Confirm a signed-out request cannot dispatch a case.
+
+Local integration has verified the session and origin checks, exact receipt linkage and journal restart with simulated OpenEMR. The real disposable fixture pass predates this hosted wiring. The hosted image builds, OpenEMR seed, credentials, private network and browser acceptance are pending.
+
 ## Evidence and teardown
 
 - Before cleanup, preserve the recording, sanitized receipt and assessment history, policy and source revisions, release pins, and deployment and restore instructions outside Railway. Exclude clinical text, credentials and raw tokens. Read back the saved evidence before approving deletion.

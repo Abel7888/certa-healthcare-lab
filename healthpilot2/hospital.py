@@ -3,6 +3,7 @@
 import hmac
 import json
 import re
+import socket
 import sqlite3
 import tomllib
 from contextlib import closing, contextmanager
@@ -57,26 +58,29 @@ def retrieve(openemr, document):
 
 
 @contextmanager
-def hospital_server(path, *, openemr, assigned, document, identity, token):
+def hospital_server(path, *, openemr, assigned, document, identity, token,
+                    bind=("127.0.0.1", 0), include_receipt=False):
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript("""
-            CREATE TABLE decisions (
+            CREATE TABLE IF NOT EXISTS decisions (
                 operation_id TEXT PRIMARY KEY, operation_record TEXT NOT NULL, upstream_status INTEGER
             );
-            CREATE TRIGGER no_change BEFORE UPDATE ON decisions BEGIN SELECT RAISE(ABORT, 'append only'); END;
-            CREATE TRIGGER no_delete BEFORE DELETE ON decisions BEGIN SELECT RAISE(ABORT, 'append only'); END;
+            CREATE TRIGGER IF NOT EXISTS no_change BEFORE UPDATE ON decisions BEGIN SELECT RAISE(ABORT, 'append only'); END;
+            CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON decisions BEGIN SELECT RAISE(ABORT, 'append only'); END;
         """)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
 
-        def reply(self, status, body=DENIAL):
+        def reply(self, status, body=DENIAL, receipt=None):
             data = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            if receipt is not None:
+                self.send_header("X-Hospital-Receipt", receipt)
             self.end_headers()
             self.wfile.write(data)
 
@@ -108,13 +112,17 @@ def hospital_server(path, *, openemr, assigned, document, identity, token):
                     "decided_at": datetime.now(timezone.utc).isoformat(),
                 }
                 connection.execute("INSERT INTO decisions VALUES (?, ?, ?)", (operation, json.dumps(record), upstream))
-            self.reply(status, response)
+            self.reply(status, response, record["source_event_id"] if include_receipt else None)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    class HospitalHTTPServer(ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in bind[0] else socket.AF_INET
+
+    with HospitalHTTPServer(bind, Handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}{READ_PATH}"
+            host = f"[{bind[0]}]" if ":" in bind[0] else bind[0]
+            yield f"http://{host}:{server.server_port}{READ_PATH}"
         finally:
             server.shutdown()
             thread.join()
