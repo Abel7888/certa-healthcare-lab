@@ -16,7 +16,7 @@ The walkthrough follows one fictional patient in the Hospital Operations Portal.
 | **healthpilot4 · Certa evidence links** | All five exact Action pages matched hospital receipts and retained the earlier unknown assessments after reload in disposable Certa. | Verify the same evidence links, collector isolation and recovery in the hosted stack. |
 | **healthpilot5 · Care Coordination** | The shared case produced an authorized task and matching receipt through the separate executor in Chrome. | Repeat on a hosted case with verified Entra requester and executor provenance. |
 | **healthpilot6 · Scheduling** | Chrome displayed the initial booking and the retry. The hospital evidence confirmed one active appointment. | Repeat with the hosted booking, scoped reporting and independent collector. |
-| **healthpilot7 · Private hosting and Entra** | One isolated Azure Linux VM with Docker Compose is proposed for the first walkthrough. Provisioning and live identity checks are pending. | Host the hospital simulator in isolated Azure, connect a dedicated Certa workspace, and verify staff sign-in, separate workload identities, independent collection and recovery. |
+| **healthpilot7 · Private hosting and Entra** | A temporary Railway project is selected for the first walkthrough. Provisioning and live identity checks are pending. | Host the hospital simulator in a separate Railway project, connect an isolated Certa workspace, and verify staff sign-in, separate workload identities, independent collection and recovery. |
 | **healthpilot8 · Rehearse and record** | Walkthrough defined. | Briefly show the fictional OpenEMR document. Run the three-agent journey and the denial scenario. Verify both UIs, exact evidence links and final reviewer sign-off before recording. |
 
 **Work now** · Begin [private hosting and Entra preparation](healthpilot7-private-hosting.md). The three-agent browser rehearsal passed in [healthcare lab PR #13](https://github.com/Abel7888/certa-healthcare-lab/pull/13). Hosted acceptance depends on the hosted entry points, live identity and scoped collection.
@@ -31,7 +31,7 @@ The walkthrough follows one fictional patient in the Hospital Operations Portal.
 | **healthpilot4 · First Certa evidence and assessment** | Register Patient Services and its owner. Publish runtime observations and independently publish hospital receipts from the audit outbox. Integrate the verified Certa contract and patient-scope assessment. | The exact allowed and denied actions link to their respective receipts. The assessment distinguishes authorization from successful boundary enforcement. Delayed delivery changes pending evidence to linked without duplicating the action. |
 | **healthpilot5 · Care Coordination** | The shared case produced an authorized task and matching receipt through the separate executor in Chrome. | Repeat on a hosted case with verified Entra requester and executor provenance. |
 | **healthpilot6 · Scheduling** | Chrome displayed the initial booking and the retry. The hospital evidence confirmed one active appointment. | Repeat with the hosted booking, scoped reporting and independent collector. |
-| **healthpilot7 · Azure and Entra** | Deploy the simulator using the [first walkthrough hosting plan](#first-walkthrough-hosting-plan). Add Entra staff sign-in, distinct workload identities and private access to the FHIR server and database. Verify the registered identity mappings in Certa. | Staff can sign in. Each agent can invoke only its permitted operation. The next request after grant revocation is denied. The Certa action identifies the verified staff requester and executor. |
+| **healthpilot7 · Railway and Entra** | Deploy the simulator using the [first walkthrough hosting plan](#first-walkthrough-hosting-plan). Add Entra staff sign-in, distinct workload identities and private access to the FHIR server and database. Verify the registered identity mappings in Certa. | Staff can sign in. Each agent can invoke only its permitted operation. The next request after grant revocation is denied. The Certa action identifies the verified staff requester and executor. |
 | **healthpilot8 · Recording acceptance** | Reset the fixture, rehearse both UIs, and verify the successful journey, the denied read and delayed evidence. Capture the specific case, action, receipt and assessment references used in the demo. | The recording follows the same case across both tabs. Every displayed policy result has a verified source. Show Investigations only if the Finding and its evidence links are verified. |
 
 Use these original work items as acceptance criteria when reviewing the numbered plan.
@@ -46,19 +46,13 @@ Use these original work items as acceptance criteria when reviewing the numbered
 
 ## First walkthrough hosting plan
 
-For `healthpilot7`, the proposed first walkthrough uses one isolated Azure Linux VM with Docker Compose so the portal can run alongside the existing OpenEMR fixture. The earlier Azure Container Apps proposal is superseded for this walkthrough. Hosting has yet to be provisioned.
-
-| Location | Services and access |
-| --- | --- |
-| Azure pilot VM | Run the Hospital Operations Portal, private Hospital API, Patient Services, Care Coordination, Scheduling and the hospital evidence collector. Expose one Entra sign-in-protected HTTPS URL for the portal. |
-| Private services on the VM | Keep OpenEMR and MariaDB private for fictional clinical records. Keep PostgreSQL private for referrals, tasks, bookings and hospital receipts. |
-| Hosted Certa | Connect a dedicated healthcare pilot workspace. Reviewers use the second browser tab to open the matching Actions, policies, assessments and evidence. |
+For `healthpilot7`, use a temporary, dedicated Railway project under the existing account. The [Railway handoff](healthpilot7-private-hosting.md) defines the service layout, protected URLs, evidence retention and teardown. Provisioning is pending.
 
 ### Hosted implementation handoff
 
 Use the work in healthcare lab PR #13 as the portal baseline. Reuse the merged three-executor rehearsal in PR #9 for route-scoped dispatch, identities and independent receipts. Adapt the portal to call that orchestration for the assigned discharge, task and booking steps. Use the existing case, assignment, referral, task and slot constraints. Keep the blocked unrelated-patient request as a separate demo scenario. Keep approved clinical text in the hospital.
 
-Prepare a Docker Compose deployment for an isolated Azure Linux VM, with a protected HTTPS endpoint for the hospital portal and private OpenEMR, databases and Hospital API. Build on the hosted readiness checklist in [h4-0-hosted-readiness.md](h4-0-hosted-readiness.md). Confirm the Azure subscription, resource group and budget before provisioning. Confirm deployed Certa compatibility, the dedicated synthetic healthcare workspace and separate reporting sources before connecting it. Keep finance and its evidence untouched.
+Prepare hosted entry points and Railway service definitions for the protected portal and reviewer URLs, private stores and independent collector. Confirm the workspace, region, budget and operator before provisioning. Keep the finance services and evidence outside this project.
 
 For a disposable run, the local acceptance launcher supports `--shared-case`. Install `healthpilot5/requirements.txt` in the portal Python environment before enabling it. It reuses the existing three-actor source and policy setup and keeps each receipt check separate from the hospital operation. Capture the original booking Action before exercising replay, so both attempt receipts can be reviewed.
 
