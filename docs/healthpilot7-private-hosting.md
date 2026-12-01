@@ -25,6 +25,15 @@ Use a dedicated `certa-healthcare-pilot` project under the existing Railway acco
 
 See the [hosted readiness matrix](h4-0-hosted-readiness.md) for the retained recovery, collector and reviewer checks. Its Azure inventory predates this hosting decision. See [Railway private networking](https://docs.railway.com/networking/private-networking) and [volumes](https://docs.railway.com/volumes).
 
+## Hosted portal sign-in slice
+
+The hosted entry point is independent of the disposable portal. It serves a staff sign-in page, sign-out and a minimal readiness response. It does not start a fixture or dispatch a hospital action. The page confirms the verified session without displaying identity or token details.
+
+- Build from the repository root with `RAILWAY_DOCKERFILE_PATH=healthpilot7/Dockerfile`. Configure `/health` as the Railway deployment health check. Use a single replica with one worker. Sign-in flows and sessions are held server-side in process memory and reset on restart. Add a shared store before enabling multiple replicas or workers.
+- Set `HP7_PUBLIC_ORIGIN` to the exact assigned HTTPS origin. Set `HP7_ENTRA_TENANT_ID`, `HP7_ENTRA_CLIENT_ID`, `HP7_STAFF_ROLE` and the service secret `HP7_ENTRA_CLIENT_SECRET`. Register the exact web redirect URI `<origin>/auth/callback` in the authorized pilot tenant. Use a single-tenant web registration with a user-only staff app role and explicit synthetic test-user assignment. Store no secret values in the repo.
+- The sign-in smoke check passed against a simulated provider with signed test tokens. It covered a valid session, wrong role, bad signature, wrong tenant, issuer and audience, expiry, callback state, replay and cross-origin logout. Container build and live Entra acceptance are pending.
+- The next implementation slice is a private hosted Hospital API and OpenEMR with seeded fixtures and retained receipts. Reuse the verified discharge contract and require the validated staff requester through dispatch. Keep the existing patient-scope check and separate evidence collection.
+
 ## Evidence and teardown
 
 - Before cleanup, preserve the recording, sanitized receipt and assessment history, policy and source revisions, release pins, and deployment and restore instructions outside Railway. Exclude clinical text, credentials and raw tokens. Read back the saved evidence before approving deletion.
