@@ -27,6 +27,8 @@ See the [hosted readiness matrix](h4-0-hosted-readiness.md) for the retained rec
 
 ## Hosted portal sign-in slice
 
+The single-tenant Entra registration **Certa Healthcare Pilot Portal** and the enabled users/groups role `Pilot.Staff` are in place. The role has no pilot staff assignment. Configure the exact Railway HTTPS callback and securely provision the portal credential before the live sign-in check.
+
 The hosted entry point is independent of the disposable portal. It serves a staff sign-in page, sign-out and a minimal readiness response. It does not start a fixture or dispatch a hospital action. The page confirms the verified session without displaying identity or token details.
 
 - Build from the repository root with `RAILWAY_DOCKERFILE_PATH=healthpilot7/Dockerfile`. Configure `/health` as the Railway deployment health check. Use a single replica with one worker. Sign-in flows and sessions are held server-side in process memory and reset on restart. Add a shared store before enabling multiple replicas or workers.
