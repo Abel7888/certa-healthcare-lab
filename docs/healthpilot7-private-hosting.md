@@ -4,6 +4,8 @@ Start from the disposable browser record in [healthcare lab PR #13](https://gith
 
 ## Railway project and service layout
 
+The empty, private [certa-healthcare-pilot project](https://railway.com/project/624b4566-9cdd-4930-a3cf-63d5b7ce6219?environmentId=3c4b1723-a05b-494e-b65c-f08a6b785998) is ready for service setup. Project ID `624b4566-9cdd-4930-a3cf-63d5b7ce6219`. No services, databases, credentials or public domains have been configured.
+
 Use a dedicated `certa-healthcare-pilot` project under the existing Railway account. Confirm workspace, region, budget and the project owner before paid setup. Use a separate workspace if the pilot needs a hard usage limit independent of production. Review pilot costs by project. Leave existing Certa and Northstar services, databases, domains, variables and workspace limits out of the rehearsal.
 
 | Railway service group | Access and state |
