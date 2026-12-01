@@ -4,14 +4,18 @@ import os
 import secrets
 import time
 from dataclasses import dataclass, field
+from html import escape
 from threading import Lock
 from urllib.parse import urlsplit
 from uuid import UUID
 
+import httpx
 import jwt
 from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Route
+
+from healthpilot7.discharge import configured_dispatch
 
 FLOW_COOKIE = "__Host-hp7-flow"
 SESSION_COOKIE = "__Host-hp7-session"
@@ -143,16 +147,48 @@ def create_app(settings=None, client=None, verify=None):
         )
     if verify is None:
         verify = token_verifier(settings)
+    dispatch = configured_dispatch()
     flows, sessions = ExpiringRecords(), ExpiringRecords()
 
     def home(request):
-        if not sessions.get(request.cookies.get(SESSION_COOKIE)):
+        session = sessions.get(request.cookies.get(SESSION_COOKIE))
+        if not session:
             return page('<p>Synthetic healthcare pilot</p><a href="/login">Sign in with Microsoft</a>')
+        read_controls = ""
+        if dispatch and session[1] == dispatch.case.staff_oid:
+            read_controls = (
+                '<form action="/discharge/assigned" method="post">'
+                '<button type="submit">Read approved discharge instructions</button></form>'
+                '<form action="/discharge/unrelated" method="post">'
+                '<button type="submit">Try an unrelated patient</button></form>'
+            )
         return page(
-            '<p>Pilot staff sign-in verified. The hospital workflow is not connected yet.</p>'
-            '<form action="/logout" method="post"><button type="submit">Sign out</button></form>',
-            # The same-origin POST must retain its Origin header for the logout check.
+            '<p>Pilot staff sign-in verified.</p>'
+            + (read_controls or '<p>The hospital workflow is unavailable for this session.</p>')
+            + '<form action="/logout" method="post"><button type="submit">Sign out</button></form>',
+            # Same-origin forms must retain their Origin header.
             referrer_policy="same-origin",
+        )
+
+    def discharge(request):
+        session = sessions.get(request.cookies.get(SESSION_COOKIE))
+        if (request.headers.get("origin") != settings.origin or not dispatch
+                or not session or session[1] != dispatch.case.staff_oid):
+            return page('<p>Discharge request rejected.</p><a href="/">Return to portal</a>', 403)
+        scenario = request.path_params["scenario"]
+        if scenario not in {"assigned", "unrelated"}:
+            return page('<p>Scenario unavailable.</p><a href="/">Return to portal</a>', 404)
+        try:
+            operation, receipt, follow_up = dispatch.read(scenario)
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            return page('<p>Hospital decision could not be verified.</p><a href="/">Return to portal</a>', 503)
+        result = (f"<h2>Discharge instructions available</h2><p>{escape(follow_up)}</p>"
+                  if follow_up is not None else "<h2>Request denied</h2>")
+        return page(
+            f"{result}<dl><dt>Operation ID</dt><dd>{operation}</dd>"
+            f"<dt>Hospital receipt</dt><dd>{receipt}</dd></dl>"
+            '<a href="/">Return to portal</a>',
+            200 if follow_up is not None else 403,
         )
 
     def login(request):
@@ -209,4 +245,5 @@ def create_app(settings=None, client=None, verify=None):
     return Starlette(routes=[
         Route("/", home), Route("/login", login), Route("/auth/callback", callback),
         Route("/logout", logout, methods=["POST"]), Route("/health", health),
+        Route("/discharge/{scenario}", discharge, methods=["POST"]),
     ])

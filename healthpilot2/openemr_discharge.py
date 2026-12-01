@@ -1,22 +1,22 @@
 """Native OpenEMR setup and authenticated FHIR reads for the disposable document."""
 
-import hashlib
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from healthcare import openemr
 
+from healthpilot2.discharge_reader import (
+    FHIR,
+    OpenEMRDischargeReader,
+    document_version as document_version,
+    is_encounter_document,
+)
+
 
 FIXTURE = Path(__file__).with_name("discharge.txt")
-FHIR = "/apis/default/fhir"
 SCOPE = ("openid api:oemr api:fhir user/Encounter.read user/encounter.write "
          "user/DocumentReference.read user/Binary.read")
-
-
-def document_version(content):
-    return "sha256-" + hashlib.sha256(content).hexdigest()
 
 
 class DischargeFixture(openemr.OpenEMR):
@@ -57,7 +57,7 @@ class DischargeFixture(openemr.OpenEMR):
         result.raise_for_status()
         matches = [
             row["resource"]["id"] for row in result.json()["entry"]
-            if self._is_encounter_document(row["resource"])
+            if is_encounter_document(row["resource"], patient, self.encounter)
         ]
         if len(matches) != 1:
             raise RuntimeError("Expected exactly one discharge DocumentReference for the encounter")
@@ -99,44 +99,8 @@ class DischargeFixture(openemr.OpenEMR):
             # Hospital reads use the OAuth bearer only.
             self.client.cookies.clear()
 
-    def _is_encounter_document(self, resource):
-        return (
-            resource.get("resourceType") == "DocumentReference"
-            and resource.get("status") == "current"
-            and resource.get("subject", {}).get("reference") == f"Patient/{self.native_patients[0]}"
-            and [entry.get("reference") for entry in resource.get("context", {}).get("encounter", [])]
-            == [f"Encounter/{self.encounter}"]
-        )
-
     def retrieve(self):
-        """Bind a fresh Encounter, DocumentReference and Binary read to the native IDs."""
-        encounter = self.fhir(f"Encounter/{self.encounter}")
-        if encounter.status_code != 200:
-            return encounter.status_code, None
-        resource = encounter.json()
-        if (resource.get("resourceType") != "Encounter" or resource.get("id") != self.encounter
-                or resource.get("subject", {}).get("reference") != f"Patient/{self.native_patients[0]}"):
-            return encounter.status_code, None
-        reference = self.fhir(f"DocumentReference/{self.document}")
-        if reference.status_code != 200:
-            return reference.status_code, None
-        resource = reference.json()
-        if resource.get("id") != self.document or not self._is_encounter_document(resource):
-            return reference.status_code, None
-        entries = resource.get("content", [])
-        binary_path = f"Binary/{self.document}"
-        if len(entries) != 1:
-            return reference.status_code, None
-        attachment = entries[0].get("attachment", {})
-        if (attachment.get("contentType") != "text/plain"
-                or urlsplit(attachment.get("url", "")).path != f"{FHIR}/{binary_path}"):
-            return reference.status_code, None
-        with self.client.stream("GET", f"{FHIR}/{binary_path}", headers=self.authorization) as binary:
-            if binary.status_code != 200 or binary.headers.get("content-type", "").split(";")[0] != "text/plain":
-                return binary.status_code, None
-            data = bytearray()
-            for chunk in binary.iter_bytes(chunk_size=4096):
-                data.extend(chunk)
-                if len(data) > 4096:
-                    return binary.status_code, None
-            return binary.status_code, bytes(data)
+        return OpenEMRDischargeReader(
+            self.client, patient=self.native_patients[0], encounter=self.encounter,
+            document=self.document, authorization=self.authorization,
+        ).retrieve()
