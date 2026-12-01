@@ -77,14 +77,14 @@ class ExpiringRecords:
             return None
 
 
-def page(content, status=200):
+def page(content, status=200, *, referrer_policy="no-referrer"):
     return HTMLResponse(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<title>Hospital Operations Portal</title><main>'
         f"<h1>Hospital Operations Portal</h1>{content}</main></html>",
         status_code=status,
-        headers=RESPONSE_HEADERS,
+        headers=RESPONSE_HEADERS | {"Referrer-Policy": referrer_policy},
     )
 
 
@@ -150,7 +150,9 @@ def create_app(settings=None, client=None, verify=None):
             return page('<p>Synthetic healthcare pilot</p><a href="/login">Sign in with Microsoft</a>')
         return page(
             '<p>Pilot staff sign-in verified. The hospital workflow is not connected yet.</p>'
-            '<form action="/logout" method="post"><button type="submit">Sign out</button></form>'
+            '<form action="/logout" method="post"><button type="submit">Sign out</button></form>',
+            # The same-origin POST must retain its Origin header for the logout check.
+            referrer_policy="same-origin",
         )
 
     def login(request):
