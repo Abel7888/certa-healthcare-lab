@@ -23,7 +23,7 @@ from healthpilot2.rehearse import FIXTURE, load_pinned_h1
 
 SCENARIOS = {
     "assigned": ("Assigned patient", "Read approved discharge instructions"),
-    "unrelated": ("Unrelated patient", "Try an unrelated patient"),
+    "unrelated": ("Unrelated patient must be denied", "Try an unrelated patient"),
 }
 ASSETS = Path(__file__).parent
 MAX_FORM = 1024
@@ -95,19 +95,20 @@ def render(case, csrf, show_pilot=False):
         else:
             allowed = result["status"] == 200
             outcome = "Discharge instructions available" if allowed else "Request denied"
+            verdict = "Allowed" if allowed else "Denied"
             upstream = f'HTTP {result["upstream"]}' if allowed else "No request sent"
             instruction = (
                 f'<p class="instruction">{html.escape(result["follow_up"])}</p>' if allowed else ""
             )
             details = f"""
               <div class="result {'allowed' if allowed else 'denied'}" aria-live="polite">
-                <strong>{outcome}</strong><span>HTTP {result['status']}</span>
+                <strong>{outcome}</strong><span>{verdict} · HTTP {result['status']}</span>
               </div>
               {instruction}
               <dl id="{key}-receipt">
                 <dt>OpenEMR</dt><dd>{upstream}</dd>
                 <dt>Operation ID</dt><dd><code>{html.escape(result['operation'])}</code></dd>
-                <dt>Hospital receipt</dt><dd><code>{html.escape(result['receipt'])}</code></dd>
+                {receipt_row(result['receipt'], result)}
               </dl>"""
             details += render_evidence(result, key, csrf)
         cards[key] = f"""
@@ -142,6 +143,9 @@ def render(case, csrf, show_pilot=False):
         label = "Follow-up booked" if case.booking["status"] == 201 else "Existing booking confirmed"
         events.append((datetime.fromisoformat(case.booking["decided_at"]), label, "#booking-receipt"))
     timeline = render_timeline(events)
+    requester = html.escape(case.config["identity"]["requester_ref"][:8])
+    staff = f'<span>Staff <strong>Synthetic pilot staff</strong> · requester <code>{requester}</code></span>'
+    staff_detail = f'Synthetic pilot staff · requester <code>{requester}</code>' 
     case_status = "Follow-up needed"
     if case.booking:
         case_status = "Appointment booked"
@@ -151,9 +155,9 @@ def render(case, csrf, show_pilot=False):
         case_status = "Follow-up task needed"
     return (ASSETS / "index.html").read_text(encoding="utf-8").replace(
         "{{case_reference}}", html.escape(case.reference)
-    ).replace("{{case_status}}", case_status).replace("{{message}}", message + next_action(case)).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace(
-        "{{pilot_open}}", "open" if show_pilot or "unrelated" in case.results else ""
-    ).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
+    ).replace("{{staff}}", staff).replace("{{staff_detail}}", staff_detail).replace(
+        "{{steps}}", render_steps(case)).replace("{{retry_check}}", render_retry_check(case)
+    ).replace("{{case_status}}", case_status).replace("{{message}}", message + next_action(case)).replace("{{timeline}}", timeline).replace("{{coordination}}", coordination).replace("{{scheduling}}", scheduling).replace("{{assigned}}", cards["assigned"]).replace("{{unrelated}}", cards["unrelated"])
 
 
 def render_evidence(result, key, csrf):
@@ -171,8 +175,7 @@ def render_evidence(result, key, csrf):
         cells = "".join(f"<dt>{label}</dt><dd><code>{html.escape(value)}</code></dd>" for label, value in rows if value)
         return f"""
               <div class="certa verified" id="{key}-certa">
-                <p><strong>Verified in Certa</strong>
-                  <a class="open-certa" href="{html.escape(evidence['url'], quote=True)}" target="_blank" rel="noopener">Open in Certa</a></p>
+                <p><strong>Verified in Certa</strong></p>
                 <dl>{cells}</dl>
               </div>"""
     if csrf is None:
@@ -191,6 +194,50 @@ def render_evidence(result, key, csrf):
                 <input type="hidden" name="csrf" value="{html.escape(csrf, quote=True)}">
                 <button name="scenario" value="{key}">Check Certa evidence</button>
               </form>"""
+
+
+def receipt_row(receipt, result):
+    url = result.get("certa", {}).get("url")
+    link = (f' <a class="open-certa" href="{html.escape(url, quote=True)}" target="_blank" rel="noopener">'
+            "Open in Certa</a>" if url else "")
+    return f'<dt>Hospital receipt</dt><dd class="receipt"><code>{html.escape(receipt)}</code>{link}</dd>'
+
+
+def render_steps(case):
+    assigned = case.results.get("assigned", {}).get("status") == 200
+    steps = [("Read discharge instructions", "#workflow-title", assigned, True),
+             ("Create follow-up task", "#coordination-title", bool(case.task), bool(case.coordination)),
+             ("Book appointment", "#scheduling-title", bool(case.booking), bool(case.scheduling))]
+    items, current = [], False
+    for number, (label, anchor, done, enabled) in enumerate(steps, 1):
+        state, note = "done", "Done"
+        if not enabled:
+            state, note = "waiting", "Not enabled in this run"
+        elif not done:
+            state, note = ("waiting", "Waiting") if current else ("current", "Next")
+            current = True
+        items.append(f'<li class="{state}"><span>{number}</span><a href="{anchor}">{label}</a><small>{note}</small></li>')
+    return '<ol class="steps" aria-label="Case steps">' + "".join(items) + "</ol>"
+
+
+def render_retry_check(case):
+    if not case.scheduling:
+        return ""
+    if not case.booking:
+        status = '<p class="empty">Available after the appointment is booked.</p>'
+    elif case.booking_history:
+        outcome = ("Existing appointment confirmed" if case.booking["status"] == 200
+                   else "Appointment booked")
+        status = (f'<div class="result allowed"><strong>{outcome}</strong>'
+                  '<span>1 active booking for referral</span></div>')
+    else:
+        status = '<p class="empty">Not retried yet.</p>'
+    return f"""
+          <article>
+            <h3>Booking retry must keep one appointment</h3>
+            <p><a href="#scheduling-title">Go to Retry booking in step 3</a></p>
+            {status}
+          </article>"""
 
 
 def next_action(case):
@@ -234,11 +281,11 @@ def render_coordination(case, csrf):
     if case.task:
         task = {name: html.escape(case.task[name]) for name in ("task_ref", "operation", "receipt")}
         content = f"""
-          <div class="result allowed"><strong>Follow-up task committed</strong><span>HTTP 201</span></div>
+          <div class="result allowed"><strong>Follow-up task committed</strong><span>Committed · HTTP 201</span></div>
           <dl id="task-receipt">
             <dt>Task</dt><dd><code>{task['task_ref']}</code></dd>
             <dt>Operation ID</dt><dd><code>{task['operation']}</code></dd>
-            <dt>Hospital receipt</dt><dd><code>{task['receipt']}</code></dd>
+            {receipt_row(case.task['receipt'], case.task)}
           </dl>"""
         content += render_evidence(case.task, "task", csrf)
     elif case.results.get("assigned", {}).get("status") == 200:
@@ -251,7 +298,8 @@ def render_coordination(case, csrf):
         content = '<p class="empty">Review the approved discharge instructions first.</p>'
     return f"""
       <section class="workflow" aria-labelledby="coordination-title">
-        <h2 id="coordination-title">Care Coordination</h2>
+        <h2 id="coordination-title">2. Create follow-up task</h2>
+        <p class="agent">Care Coordination agent</p>
         <dl><dt>Active referral</dt><dd><code>{referral}</code></dd></dl>
         {content}
       </section>"""
@@ -270,29 +318,30 @@ def render_scheduling(case, csrf):
           </form>"""
     if case.booking:
         booking = case.booking
-        appointment, operation, receipt = (html.escape(booking[field])
-                                           for field in ("appointment_id", "operation", "receipt"))
+        appointment, operation = (html.escape(booking[field]) for field in ("appointment_id", "operation"))
         outcome = "Appointment booked" if booking["status"] == 201 else "Existing appointment confirmed"
+        verdict = "Booked" if booking["status"] == 201 else "Confirmed existing"
         content += f"""
-          <div class="result allowed"><strong>{outcome}</strong><span>HTTP {booking['status']}</span></div>
+          <div class="result allowed"><strong>{outcome}</strong><span>{verdict} · HTTP {booking['status']}</span></div>
           <dl id="booking-receipt">
             <dt>Appointment</dt><dd><code>{appointment}</code></dd>
             <dt>Active bookings for referral</dt><dd>1</dd>
             <dt>Attempt ID</dt><dd><code>{operation}</code></dd>
-            <dt>Hospital receipt</dt><dd><code>{receipt}</code></dd>
+            {receipt_row(booking['receipt'], booking)}
           </dl>"""
         content += render_evidence(booking, "booking", csrf)
         for number, earlier in enumerate(case.booking_history, 1):
             outcome = "Appointment booked" if earlier["status"] == 201 else "Existing appointment confirmed"
             fields = "".join(f"<dt>{label}</dt><dd><code>{html.escape(earlier[field])}</code></dd>"
-                             for label, field in (("Appointment", "appointment_id"), ("Attempt ID", "operation"),
-                                                  ("Hospital receipt", "receipt")))
+                             for label, field in (("Appointment", "appointment_id"), ("Attempt ID", "operation")))
+            fields += receipt_row(earlier["receipt"], earlier)
             content += f"""
           <details class="attempt" id="booking-attempt-{number}"><summary>Earlier attempt {number}: {outcome} · HTTP {earlier['status']}</summary>
             <dl>{fields}</dl>{render_evidence(earlier, f"booking-{number}", None)}</details>"""
     return f"""
       <section class="workflow" aria-labelledby="scheduling-title">
-        <h2 id="scheduling-title">Scheduling</h2>
+        <h2 id="scheduling-title">3. Book appointment</h2>
+        <p class="agent">Scheduling agent</p>
         <dl><dt>Eligible follow-up slot</dt><dd><code>{html.escape(case.scheduling.slot)}</code></dd></dl>
         {content}
       </section>"""
