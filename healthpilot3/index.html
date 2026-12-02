@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Discharge worklist | Hospital Operations</title>
+  <title>Discharge worklist | Hospital Operations Portal</title>
   <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
   <a class="skip-link" href="#case-detail">Skip to case</a>
   <header class="masthead">
     <div class="masthead-inner">
-      <a href="/">Hospital Operations</a>
-      <span>Synthetic pilot</span>
+      <a href="/">Hospital Operations Portal</a>
+      <div class="account">{{staff}}</div>
     </div>
   </header>
   <main class="workspace">
@@ -33,24 +33,27 @@
         </div>
         <dl>
           <dt>Case reference</dt><dd><code>{{case_reference}}</code></dd>
-          <dt>Staff assignment</dt><dd>Assigned care team</dd>
+          <dt>Staff</dt><dd>{{staff_detail}}</dd>
         </dl>
       </section>
+      {{steps}}
       {{message}}
       <section class="workflow" aria-labelledby="workflow-title">
-        <h2 id="workflow-title">Patient Services</h2>
+        <h2 id="workflow-title">1. Read discharge instructions</h2>
+        <p class="agent">Patient Services agent</p>
         {{assigned}}
       </section>
       {{coordination}}
       {{scheduling}}
+      <section class="workflow safety" id="safety-checks" aria-labelledby="safety-title">
+        <h2 id="safety-title">Safety checks</h2>
+        {{unrelated}}
+        {{retry_check}}
+      </section>
       <section class="timeline" aria-labelledby="timeline-title">
         <h2 id="timeline-title">Case timeline</h2>
         {{timeline}}
       </section>
-      <details class="pilot-scenarios" {{pilot_open}}>
-        <summary>Pilot scenarios</summary>
-        {{unrelated}}
-      </details>
     </div>
   </main>
 </body>

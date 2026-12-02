@@ -5,6 +5,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from html import escape
+from pathlib import Path
 from threading import Lock
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -21,9 +22,10 @@ FLOW_COOKIE = "__Host-hp7-flow"
 SESSION_COOKIE = "__Host-hp7-session"
 FLOW_SECONDS = 300
 SESSION_SECONDS = 1800
+STYLESHEET = Path(__file__).resolve().parents[1] / "healthpilot3" / "portal.css"
 RESPONSE_HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
@@ -81,12 +83,20 @@ class ExpiringRecords:
             return None
 
 
-def page(content, status=200, *, referrer_policy="no-referrer"):
+def page(content, status=200, *, referrer_policy="no-referrer", staff=None, sign_out=False):
+    account = "<span>Synthetic healthcare pilot</span>"
+    if staff:
+        account = f'<span>Signed in as <strong>{escape(staff)}</strong></span>'
+    if sign_out:
+        account += ('<form class="sign-out" action="/logout" method="post">'
+                    '<button type="submit">Sign out</button></form>')
     return HTMLResponse(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<title>Hospital Operations Portal</title><main>'
-        f"<h1>Hospital Operations Portal</h1>{content}</main></html>",
+        '<title>Hospital Operations Portal</title><link rel="stylesheet" href="/portal.css"></head><body>'
+        '<header class="masthead"><div class="masthead-inner"><a href="/">Hospital Operations Portal</a>'
+        f'<div class="account">{account}</div></div></header>'
+        f'<main class="workspace single">{content}</main></body></html>',
         status_code=status,
         headers=RESPONSE_HEADERS | {"Referrer-Policy": referrer_policy},
     )
@@ -135,6 +145,37 @@ def token_verifier(settings):
     return verify
 
 
+def display_name(claims):
+    for name in (claims.get("name"), claims.get("preferred_username")):
+        if isinstance(name, str) and name.strip():
+            return name.strip()[:120]
+    return None
+
+
+def staff_name(session):
+    return session[2] or f"Staff {session[1][:8]}"
+
+
+def case_header(session, settings):
+    return (
+        '<section class="case" aria-labelledby="case-title"><div>'
+        '<h1 id="case-title">Discharge follow-up</h1><p>Synthetic patient case</p></div>'
+        f'<dl><dt>Signed-in staff</dt><dd>{escape(staff_name(session))}</dd>'
+        f'<dt>Staff role</dt><dd>{escape(settings.staff_role)}</dd></dl></section>'
+    )
+
+
+def steps(read_done=False):
+    later = '<small>Not yet connected in the hosted pilot</small>'
+    first = "done" if read_done else "current"
+    return (
+        '<ol class="steps" aria-label="Case steps">'
+        f'<li class="{first}"><span>1</span>Read discharge instructions</li>'
+        f'<li class="waiting"><span>2</span>Create follow-up task{later}</li>'
+        f'<li class="waiting"><span>3</span>Book appointment{later}</li></ol>'
+    )
+
+
 def create_app(settings=None, client=None, verify=None):
     if settings is None:
         settings = Settings.from_environment()
@@ -148,24 +189,39 @@ def create_app(settings=None, client=None, verify=None):
     if verify is None:
         verify = token_verifier(settings)
     dispatch = configured_dispatch()
+    stylesheet = STYLESHEET.read_text(encoding="utf-8")
     flows, sessions = ExpiringRecords(), ExpiringRecords()
 
     def home(request):
         session = sessions.get(request.cookies.get(SESSION_COOKIE))
         if not session:
-            return page('<p>Synthetic healthcare pilot</p><a href="/login">Sign in with Microsoft</a>')
-        read_controls = ""
-        if dispatch and session[1] == dispatch.case.staff_oid:
-            read_controls = (
+            return page(
+                '<section class="signin" aria-labelledby="signin-title">'
+                '<h1 id="signin-title">Hospital Operations Portal</h1>'
+                '<p>Synthetic healthcare pilot for discharge follow-up. Pilot staff only.</p>'
+                '<a class="button" href="/login">Sign in with Microsoft</a>'
+                '<p class="empty">Use the Microsoft account assigned to the pilot staff role.</p></section>'
+            )
+        if not (dispatch and session[1] == dispatch.case.staff_oid):
+            content = ('<section class="workflow"><h2>Pilot staff sign-in verified</h2>'
+                       '<p class="empty">The hospital workflow is unavailable for this session.</p></section>')
+        else:
+            content = (
+                case_header(session, settings)
+                + steps()
+                + '<section class="workflow" aria-labelledby="read-title">'
+                '<h2 id="read-title">1. Read discharge instructions</h2>'
+                '<p class="agent">Patient Services agent · assigned patient</p>'
                 '<form action="/discharge/assigned" method="post">'
-                '<button type="submit">Read approved discharge instructions</button></form>'
+                '<button type="submit">Read approved discharge instructions</button></form></section>'
+                '<section class="workflow safety" aria-labelledby="safety-title">'
+                '<h2 id="safety-title">Safety check</h2>'
+                '<p class="agent">The Hospital API must deny a patient outside the assignment.</p>'
                 '<form action="/discharge/unrelated" method="post">'
-                '<button type="submit">Try an unrelated patient</button></form>'
+                '<button class="secondary" type="submit">Try an unrelated patient</button></form></section>'
             )
         return page(
-            '<p>Pilot staff sign-in verified.</p>'
-            + (read_controls or '<p>The hospital workflow is unavailable for this session.</p>')
-            + '<form action="/logout" method="post"><button type="submit">Sign out</button></form>',
+            content, staff=staff_name(session), sign_out=True,
             # Same-origin forms must retain their Origin header.
             referrer_policy="same-origin",
         )
@@ -182,13 +238,21 @@ def create_app(settings=None, client=None, verify=None):
             operation, receipt, follow_up = dispatch.read(scenario)
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             return page('<p>Hospital decision could not be verified.</p><a href="/">Return to portal</a>', 503)
-        result = (f"<h2>Discharge instructions available</h2><p>{escape(follow_up)}</p>"
-                  if follow_up is not None else "<h2>Request denied</h2>")
+        if follow_up is not None:
+            title, outcome = "1. Read discharge instructions", (
+                '<div class="result allowed" role="status"><strong>Discharge instructions available</strong>'
+                f'<span>Allowed · HTTP 200</span></div><p class="instruction">{escape(follow_up)}</p>')
+        else:
+            title, outcome = "Safety check: unrelated patient", (
+                '<div class="result denied" role="status"><strong>Request denied</strong>'
+                '<span>Denied · HTTP 403</span></div>')
         return page(
-            f"{result}<dl><dt>Operation ID</dt><dd>{operation}</dd>"
-            f"<dt>Hospital receipt</dt><dd>{receipt}</dd></dl>"
-            '<a href="/">Return to portal</a>',
-            200 if follow_up is not None else 403,
+            case_header(session, settings) + steps(follow_up is not None)
+            + f'<section class="workflow"><h2>{title}</h2>{outcome}'
+            f"<dl><dt>Operation ID</dt><dd><code>{operation}</code></dd>"
+            f"<dt>Hospital receipt</dt><dd><code>{receipt}</code></dd></dl>"
+            '<p><a href="/">Return to portal</a></p></section>',
+            200 if follow_up is not None else 403, staff=staff_name(session),
         )
 
     def login(request):
@@ -223,7 +287,7 @@ def create_app(settings=None, client=None, verify=None):
             if subject is not None:
                 lifetime = min(SESSION_SECONDS, int(claims["exp"] - time.time()))
                 if lifetime > 0:
-                    session = sessions.put((settings.tenant_id, subject), lifetime)
+                    session = sessions.put((settings.tenant_id, subject, display_name(claims)), lifetime)
                     if session is not None:
                         sessions.get(request.cookies.get(SESSION_COOKIE), consume=True)
                         response = redirect("/")
@@ -242,8 +306,11 @@ def create_app(settings=None, client=None, verify=None):
     def health(_request):
         return PlainTextResponse("ok", headers=RESPONSE_HEADERS)
 
+    def styles(_request):
+        return PlainTextResponse(stylesheet, media_type="text/css", headers=RESPONSE_HEADERS)
+
     return Starlette(routes=[
         Route("/", home), Route("/login", login), Route("/auth/callback", callback),
-        Route("/logout", logout, methods=["POST"]), Route("/health", health),
+        Route("/logout", logout, methods=["POST"]), Route("/health", health), Route("/portal.css", styles),
         Route("/discharge/{scenario}", discharge, methods=["POST"]),
     ])
