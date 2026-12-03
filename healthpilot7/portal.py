@@ -4,6 +4,8 @@ import os
 import secrets
 import time
 from dataclasses import dataclass, field
+from html import escape
+from pathlib import Path
 from threading import Lock
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -17,9 +19,10 @@ FLOW_COOKIE = "__Host-hp7-flow"
 SESSION_COOKIE = "__Host-hp7-session"
 FLOW_SECONDS = 300
 SESSION_SECONDS = 1800
+STYLESHEET = Path(__file__).resolve().parents[1] / "healthpilot3" / "portal.css"
 RESPONSE_HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
@@ -77,12 +80,20 @@ class ExpiringRecords:
             return None
 
 
-def page(content, status=200, *, referrer_policy="no-referrer"):
+def page(content, status=200, *, referrer_policy="no-referrer", staff=None, sign_out=False):
+    account = "<span>Synthetic healthcare pilot</span>"
+    if staff:
+        account = f'<span>Signed in as <strong>{escape(staff)}</strong></span>'
+    if sign_out:
+        account += ('<form class="sign-out" action="/logout" method="post">'
+                    '<button type="submit">Sign out</button></form>')
     return HTMLResponse(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<title>Hospital Operations Portal</title><main>'
-        f"<h1>Hospital Operations Portal</h1>{content}</main></html>",
+        '<title>Hospital Operations Portal</title><link rel="stylesheet" href="/portal.css"></head><body>'
+        '<header class="masthead"><div class="masthead-inner"><a href="/">Hospital Operations Portal</a>'
+        f'<div class="account">{account}</div></div></header>'
+        f'<main class="workspace single">{content}</main></body></html>',
         status_code=status,
         headers=RESPONSE_HEADERS | {"Referrer-Policy": referrer_policy},
     )
@@ -131,6 +142,17 @@ def token_verifier(settings):
     return verify
 
 
+def display_name(claims):
+    for name in (claims.get("name"), claims.get("preferred_username")):
+        if isinstance(name, str) and name.strip():
+            return name.strip()[:120]
+    return None
+
+
+def staff_name(session):
+    return session[2] or f"Staff {session[1][:8]}"
+
+
 def create_app(settings=None, client=None, verify=None):
     if settings is None:
         settings = Settings.from_environment()
@@ -145,12 +167,23 @@ def create_app(settings=None, client=None, verify=None):
         verify = token_verifier(settings)
     flows, sessions = ExpiringRecords(), ExpiringRecords()
 
+    stylesheet = STYLESHEET.read_text(encoding="utf-8")
+
     def home(request):
-        if not sessions.get(request.cookies.get(SESSION_COOKIE)):
-            return page('<p>Synthetic healthcare pilot</p><a href="/login">Sign in with Microsoft</a>')
+        session = sessions.get(request.cookies.get(SESSION_COOKIE))
+        if not session:
+            return page(
+                '<section class="signin" aria-labelledby="signin-title">'
+                '<h1 id="signin-title">Hospital Operations Portal</h1>'
+                '<p>Synthetic healthcare pilot for discharge follow-up. Pilot staff only.</p>'
+                '<a class="button" href="/login">Sign in with Microsoft</a>'
+                '<p class="empty">Use the Microsoft account assigned to the pilot staff role.</p></section>'
+            )
         return page(
-            '<p>Pilot staff sign-in verified. The hospital workflow is not connected yet.</p>'
-            '<form action="/logout" method="post"><button type="submit">Sign out</button></form>',
+            '<section class="workflow"><h1>Pilot staff sign-in verified</h1>'
+            '<p>The hospital workflow is not connected yet.</p></section>',
+            staff=staff_name(session),
+            sign_out=True,
             # The same-origin POST must retain its Origin header for the logout check.
             referrer_policy="same-origin",
         )
@@ -187,7 +220,7 @@ def create_app(settings=None, client=None, verify=None):
             if subject is not None:
                 lifetime = min(SESSION_SECONDS, int(claims["exp"] - time.time()))
                 if lifetime > 0:
-                    session = sessions.put((settings.tenant_id, subject), lifetime)
+                    session = sessions.put((settings.tenant_id, subject, display_name(claims)), lifetime)
                     if session is not None:
                         sessions.get(request.cookies.get(SESSION_COOKIE), consume=True)
                         response = redirect("/")
@@ -206,7 +239,10 @@ def create_app(settings=None, client=None, verify=None):
     def health(_request):
         return PlainTextResponse("ok", headers=RESPONSE_HEADERS)
 
+    def styles(_request):
+        return PlainTextResponse(stylesheet, media_type="text/css", headers=RESPONSE_HEADERS)
+
     return Starlette(routes=[
         Route("/", home), Route("/login", login), Route("/auth/callback", callback),
-        Route("/logout", logout, methods=["POST"]), Route("/health", health),
+        Route("/logout", logout, methods=["POST"]), Route("/health", health), Route("/portal.css", styles),
     ])
