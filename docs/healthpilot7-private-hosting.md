@@ -1,0 +1,43 @@
+# Healthpilot7 temporary Railway rehearsal and Entra
+
+Start from the disposable browser record in [healthcare lab PR #13](https://github.com/Abel7888/certa-healthcare-lab/pull/13). The rehearsal used healthcare lab `a6966b7c321789defe83eb13813913c906547f5d`, Certa `498998dffe4ac5066dbe54c07885edc652d16489`, and the enterprise fixture `83fdbf78ff00926bdb52c9c852db5cc369b4d689`. It exercised all three agents with real synthetic OpenEMR and verified five exact Action pages in Certa. Hosted tests, live Entra, and backups and recovery are pending.
+
+## Railway project and service layout
+
+The private [certa-healthcare-pilot project](https://railway.com/project/624b4566-9cdd-4930-a3cf-63d5b7ce6219?environmentId=3c4b1723-a05b-494e-b65c-f08a6b785998) is ready for service setup. Project ID `624b4566-9cdd-4930-a3cf-63d5b7ce6219`. The source-free `hospital-portal` service has a generated HTTPS domain and the `/health` deployment check. No application has been deployed.
+
+Use a dedicated `certa-healthcare-pilot` project under the existing Railway account. Confirm workspace, region, budget and the project owner before paid setup. Use a separate workspace if the pilot needs a hard usage limit independent of production. Review pilot costs by project. Leave existing Certa and Northstar services, databases, domains, variables and workspace limits out of the rehearsal.
+
+| Railway service group | Access and state |
+| --- | --- |
+| Hospital Operations Portal | Dedicated HTTPS URL with Entra staff sign-in. Bind the hosted application to Railway's port. Use server-side sessions. |
+| Hospital API and three agents | Private networking. Use separate workload identities and permit one Hospital API role per agent. Dispatch through the shared case with synthetic data. |
+| OpenEMR and hospital stores | Private OpenEMR and MariaDB for clinical documents and attachments. Separate PostgreSQL for workflow state, receipts and the outbox. Give durable data explicit mounts and test a coordinated backup and restore. |
+| Hospital evidence collector | Separate private service with read-only hospital access, scoped Certa reporting credentials and a persistent checkpoint. |
+| Isolated Certa | Dedicated reviewer HTTPS URL and pilot workspace. Keep Certa backing services private. Route only browser-required requests through authenticated application routes. Use separate pilot stores and reporting sources. |
+
+## Build and rehearsal
+
+1. Reuse the reviewed hospital and Certa pins and the local rehearsal as a reference. Build hosted entry points, readiness checks and service definitions with no dependency on the disposable harness creating test credentials. Verify image compatibility, persistence and restart order before deploying. Pin what is deployed.
+2. Implement Entra staff sign-in with tenant and role checks. Reuse the existing Certa Entra connector for governance context and verify the actual three workload mappings. Staff sign-in, Hospital API token validation and case authorization are handled by the hospital implementation. Check the workload credential method for Railway before registering apps or granting access. Keep pilot variables and credentials scoped to the new services.
+3. Bootstrap the isolated schemas and seed the approved synthetic case before enabling dispatch or collection. Configure two protected browser URLs. Verify staff and reviewer sign-in, private service reachability, distinct runtime and hospital evidence sources, and restart and recovery. Confirm the browser used for recording can reach both UIs.
+4. In one case, verify the authorized discharge read, the unrelated-patient denial before OpenEMR, one follow-up task, booking and retry with one active appointment. Open every exact Certa Action after reload. Match the hospital receipt, fingerprint, requester, executor, owner and policy revision. Verify that receipt delivery appends the assessed outcome and preserves the earlier unknown assessment.
+
+See the [hosted readiness matrix](h4-0-hosted-readiness.md) for the retained recovery, collector and reviewer checks. Its Azure inventory predates this hosting decision. See [Railway private networking](https://docs.railway.com/networking/private-networking) and [volumes](https://docs.railway.com/volumes).
+
+## Hosted portal sign-in slice
+
+The single-tenant Entra registration **Certa Healthcare Pilot Portal** and the enabled users/groups role `Pilot.Staff` are in place. The role has no pilot staff assignment. Entra now lists `https://hospital-portal-production.up.railway.app/auth/callback` as the Web redirect URI. The service has the matching origin, tenant and client IDs, staff role and Dockerfile path. Securely provision the portal credential before deployment and assign one synthetic staff tester before live acceptance. Certa's separate Entra connector and pilot workload mappings still require live verification.
+
+The hosted entry point is independent of the disposable portal. It serves a staff sign-in page, sign-out and a minimal readiness response. It does not start a fixture or dispatch a hospital action. The page confirms the verified session without displaying identity or token details.
+
+- Build from the repository root with `RAILWAY_DOCKERFILE_PATH=healthpilot7/Dockerfile`. Configure `/health` as the Railway deployment health check. Use a single replica with one worker. Sign-in flows and sessions are held server-side in process memory and reset on restart. Add a shared store before enabling multiple replicas or workers.
+- Set `HP7_PUBLIC_ORIGIN` to the exact assigned HTTPS origin. Set `HP7_ENTRA_TENANT_ID`, `HP7_ENTRA_CLIENT_ID`, `HP7_STAFF_ROLE` and the service secret `HP7_ENTRA_CLIENT_SECRET`. Register the exact web redirect URI `<origin>/auth/callback` in the authorized pilot tenant. Use a single-tenant web registration with a user-only staff app role and explicit synthetic test-user assignment. Store no secret values in the repo.
+- The sign-in smoke check passed against a simulated provider with signed test tokens. It covered a valid session, wrong role, bad signature, wrong tenant, issuer and audience, expiry, callback state, replay and cross-origin logout. Container build and live Entra acceptance are pending.
+- The next implementation slice is a private hosted Hospital API and OpenEMR with seeded fixtures and retained receipts. Reuse the verified discharge contract and require the validated staff requester through dispatch. Keep the existing patient-scope check and separate evidence collection.
+
+## Evidence and teardown
+
+- Before cleanup, preserve the recording, sanitized receipt and assessment history, policy and source revisions, release pins, and deployment and restore instructions outside Railway. Exclude clinical text, credentials and raw tokens. Read back the saved evidence before approving deletion.
+- Record the pilot project ID at creation. When cleanup is approved, verify that ID and delete only the pilot project. Review any separately authorized pilot-only DNS, Entra registrations or credentials for cleanup, with their owner and approval. Preserve existing environments and evidence.
+- Railway deletion is permanent, and incurred usage still counts toward billing. Confirm teardown after deletion and review final pilot usage. See [project usage](https://docs.railway.com/projects/project-usage) and [project deletion](https://docs.railway.com/cli/delete).

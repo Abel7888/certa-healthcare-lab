@@ -4,7 +4,7 @@
 
 ## 1. Architecture decision
 
-Use Azure for hosting, Microsoft Entra ID for staff and workload identity, Python/FastAPI for hospital APIs, LangGraph for bounded agent workflows, OpenEMR’s FHIR API for clinical records, and PostgreSQL for workflow state and hospital evidence. Deploy the hospital in an isolated Azure resource group and use a dedicated healthcare workspace in Certa. Keep the finance pilot’s deployment and contracts independent.
+Use Railway for the temporary hosted rehearsal, Microsoft Entra ID for staff and workload identity, Python/FastAPI for hospital APIs, LangGraph for bounded agent workflows, OpenEMR’s FHIR API for clinical records, and PostgreSQL for workflow state and hospital evidence. Deploy the hospital and isolated pilot Certa in a dedicated Railway project under the existing account. Keep the finance pilot’s deployment and contracts independent.
 
 **Clinical store decision.** This pilot uses OpenEMR with MariaDB. The earlier HAPI FHIR R4 proposal is superseded for the pilot. OpenEMR supplies authenticated FHIR reads for H1 and healthpilot2. The Hospital API owns patient-scope authorization, document approval and hospital receipts.
 
@@ -115,17 +115,15 @@ Define policy result vocabulary and eligible Finding triggers before implementat
 
 Healthcare observation schemas, enrolled source profiles, evaluators, Entra mapping acceptance and hospital audit ingestion are implementation work. Reuse Certa registration, reporting and assessment surfaces where their actual contracts support the use case. Confirm those contracts before promising a live healthcare assessment.
 
-## 7. Azure deployment
+## 7. Deployment
 
 | Environment | Deployment |
 | --- | --- |
 | Local | Docker Compose with portal, API, OpenEMR with MariaDB, lab PostgreSQL, runner, three agents and audit adapter. Seed deterministic fixtures and use test identities exclusively in local test mode. |
-| Azure pilot | Isolated resource group. Azure Container Apps for workloads, Azure Container Registry for images, Azure Database for PostgreSQL for workflow and audit persistence, a separate OpenEMR/MariaDB persistence design to validate, and Key Vault for credentials that cannot use workload identity. |
-| Network | Publish the authenticated staff portal. Use internal ingress for agent endpoints and the Hospital API. Keep OpenEMR, MariaDB and PostgreSQL reachable only through intended private paths. Test private DNS and workload access during preflight. |
-| Operations | Deploy from pinned images with migrations and a seeded release manifest. Restrict logging to case, run and operation references. Track queue lag and failures in delivery, linking and assessment. Add bounded retention for logs and checkpoints. |
-| Cost controls | Deploy after the local slice passes. Review PostgreSQL, network, logging, registry and model costs, because these may persist independently of idle agent containers. Use consumption scaling where supported, model-call limits, log retention, a budget alert and an explicit teardown plan for pilot resources. Confirm tenant permissions, pilot region, subscription terms and credit eligibility before activation. |
+| Railway pilot | Dedicated temporary project with two protected HTTPS endpoints. Use private service networking and persistent storage for the clinical, workflow and Certa stores. |
+| Operations | Deploy pinned revisions, verify schema and source readiness, run the approved synthetic rehearsal, retain sanitized reviewer evidence off-platform, then remove the pilot after cleanup approval. |
 
-Use pilot-only accounts and fictional records. Keep OpenEMR’s clinical MariaDB separate from the lab’s PostgreSQL workflow and audit database. Warm OpenEMR and verify readiness before recording. See [Azure Container Apps ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to), [Container Apps plan types](https://learn.microsoft.com/azure/container-apps/plans), and the [Container Apps security overview](https://learn.microsoft.com/en-us/azure/container-apps/security).
+Use the [Railway hosting handoff](healthpilot7-private-hosting.md) for service boundaries, persistence, acceptance and teardown.
 
 ## 8. Delivery and demo acceptance
 
@@ -134,6 +132,6 @@ Use pilot-only accounts and fictional records. Keep OpenEMR’s clinical MariaDB
 | 1. Patient Services and evidence | Assigned patient read returns approved fields. Unrelated patient attempt returns a generic denial with no record details. Both have hospital decision receipts correlated to the correct Certa action, requester, workload and business owner where verified. |
 | 2. Care Coordination | A task is created from the approved instruction and existing referral. Missing or mismatched instructions or referrals yield a denial without a task. Replay resolves to the original task. |
 | 3. Scheduling | A valid referral results in one appointment. Missing prerequisites or competing slots resolve safely. Replays and concurrent attempts leave one authorized active booking for the referral. |
-| 4. Azure and recording | Verify live Entra mappings, revocation, delayed evidence reconciliation and exact policy/source revisions. Stage the staff portal, hospital receipts, Certa registry, and linked actions and assessments. Rehearse the sequence on a seeded case and record only independently verified outcomes. |
+| 4. Hosted rehearsal and recording | Verify live Entra mappings, revocation, delayed evidence reconciliation and exact policy/source revisions. Stage the staff portal, hospital receipts, Certa registry, and linked actions and assessments. Rehearse the sequence on a seeded case and record only independently verified outcomes. |
 
 The primary demo follows one patient through all three agents. Return to the unrelated-patient denial as the boundary test. Open one stored assessment and its hospital evidence to answer four questions: what could this agent access, what was it authorized to do for this patient, what did it actually do, and what does the hospital’s own record establish?

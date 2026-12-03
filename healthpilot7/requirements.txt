@@ -1,0 +1,4 @@
+msal==1.39.0
+PyJWT[crypto]==2.15.1
+starlette==1.10.0
+uvicorn==0.55.0
