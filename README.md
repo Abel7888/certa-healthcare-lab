@@ -31,6 +31,10 @@ In the Northstar Customer Support walkthrough, two authorized reads had stored r
 
 In the recording, spend the most time on the patient-scope decision and its evidence. The hospital screen shows whether the patient received the right follow-up and their information stayed protected. Certa shows who acted, under whose authority, and which records support the conclusion.
 
+## Local OpenEMR rehearsal
+
+Follow the [local OpenEMR run guide](docs/local-openemr.md) to run the pinned two-patient FHIR baseline.
+
 ## Technical work plan
 
 The [technical work plan](docs/technical-work-plan.md) defines `healthpilot1` through `healthpilot8`, with acceptance checks and the Certa platform handoff.
